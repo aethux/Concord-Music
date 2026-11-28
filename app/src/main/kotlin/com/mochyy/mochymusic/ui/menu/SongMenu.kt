@@ -233,6 +233,13 @@ fun SongMenu(
             title = song.song.title,
             artist = song.artists.joinToString(", ") { it.name },
             onDismiss = { showVideoPicker = false },
+            // Concord: the pick is the answer — play it now instead of needing a second tap
+            onPicked = { youtubeId ->
+                showVideoPicker = false
+                coroutineScope.launch {
+                    com.mochyy.mochymusic.ui.player.playYouTubeVideo(playerConnection, youtubeId)
+                }
+            },
         )
     }
 

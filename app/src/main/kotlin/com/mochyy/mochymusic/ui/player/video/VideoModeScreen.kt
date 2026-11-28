@@ -207,6 +207,9 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
     var showAddToPlaylist by remember { mutableStateOf(false) }
     // the song select video was opened for, held so a skip doesn't swap it mid-pick
     var songForVideo by remember { mutableStateOf<TrackInfo?>(null) }
+    // Concord: the pick plays — it was only saved before, so nothing came up
+    val videoPickScope = rememberCoroutineScope()
+    val videoPickConnection = LocalPlayerConnection.current
     // the lyrics, the queue and the sheets in here fling the right way while the whole frame is turned
     com.mochyy.mochymusic.ui.player.styles.TurnedFlingFix(active = turned)
     // its own sheet host, inside the turned frame, so "add to playlist" opens the right way up
@@ -270,6 +273,14 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
                             title = song.title,
                             artist = song.artist,
                             onDismiss = { songForVideo = null },
+                            onPicked = { youtubeId ->
+                                songForVideo = null
+                                videoPickConnection?.let { connection ->
+                                    videoPickScope.launch {
+                                        com.mochyy.mochymusic.ui.player.playYouTubeVideo(connection, youtubeId)
+                                    }
+                                }
+                            },
                         )
                     }
                 }

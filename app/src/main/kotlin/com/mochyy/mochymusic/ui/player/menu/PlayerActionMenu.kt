@@ -591,6 +591,13 @@ fun PlayerActionMenu(
             title = song.title,
             artist = song.artists.joinToString { it.name },
             onDismiss = { songForVideo = null },
+            // the pick plays: it used to only be saved, so the video never came up
+            onPicked = { youtubeId ->
+                songForVideo = null
+                scope.launch {
+                    com.mochyy.mochymusic.ui.player.playYouTubeVideo(playerConnection, youtubeId)
+                }
+            },
         )
     }
     }

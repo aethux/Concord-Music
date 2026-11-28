@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -210,9 +211,29 @@ fun SongMenu(
         mutableStateOf(false)
     }
 
+    // Concord: the "Wrong video?" picker, reachable from any Apple song's menu. It was only on the
+    // video rows and the player's menu, so a search result offered no way to fix a bad match.
+    var showVideoPicker by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var videoMatched by remember(song.id) { mutableStateOf(false) }
+    LaunchedEffect(song.id) {
+        videoMatched = runCatching {
+            com.mochyy.mochymusic.applesync.AppleVideoReference.youtubeIdFor(context, song.id)
+        }.getOrNull() != null
+    }
+
     // the full song edit sheet: cover, name, lyrics, offset, speed, eq, artists, album and its video
     if (showEditDialog) {
         SongEditSheet(metadata = song.toMediaMetadata(), onDismiss = { showEditDialog = false })
+    }
+    if (showVideoPicker) {
+        com.mochyy.mochymusic.ui.menu.songedit.VideoPickerSheet(
+            songId = song.id,
+            title = song.song.title,
+            artist = song.artists.joinToString(", ") { it.name },
+            onDismiss = { showVideoPicker = false },
+        )
     }
 
     var showChoosePlaylistDialog by rememberSaveable {
@@ -527,6 +548,36 @@ fun SongMenu(
                             onClick = { showEditDialog = true }
                         ),
                     )
+                )
+            }
+        }
+
+        // Concord: which YouTube video this Apple song plays. The menu never offered it, so a search
+        // result had no way to correct a bad match — the picker was only on the video rows.
+        if (isApple) {
+            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item {
+                Material3MenuGroup(
+                    items = listOf(
+                        Material3MenuItemData(
+                            title = {
+                                Text(
+                                    text = stringResource(
+                                        if (videoMatched) R.string.video_wrong else R.string.video_find,
+                                    ),
+                                )
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.slow_motion_video),
+                                    contentDescription = null,
+                                )
+                            },
+                            // the menu stays up: dismissing it tears down this composition, and the
+                            // sheet lives in it — it rendered nowhere and the tap looked like nothing
+                            onClick = { showVideoPicker = true },
+                        ),
+                    ),
                 )
             }
         }

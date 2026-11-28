@@ -959,7 +959,11 @@ private fun PlayerSheet(
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SLEEP_TIMER -> showSleepTimer = true
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SEE_VIDEO -> {
                     val mediaId = trackInfo.mediaId
-                    if (AppleVideoReference.isAppleSong(mediaId)) {
+                    // Concord: the label changes on `seeVideo || inAppleVideo`, but this branch
+                    // tested `isAppleSong(mediaId)` — and while a video plays the media id *is* the
+                    // YouTube id. So the button read "Stop video" and the tap ran the start branch:
+                    // it looked like the video refused to stop. Same signal as the label now.
+                    if (inAppleVideo || AppleVideoReference.isAppleSong(mediaId)) {
                         // Concord: one button, two states — see the video, then stop it and be back on
                         // the song's own audio
                         if (inAppleVideo) {

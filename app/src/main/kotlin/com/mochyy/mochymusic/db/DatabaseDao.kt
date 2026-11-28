@@ -1644,6 +1644,14 @@ interface DatabaseDao {
 
     /** Concord: a song with no place in Apple's order is not in Apple's library, whatever stamp it
      *  carries from an older import. */
+    /**
+     * Concord: which song chose this video, if any. The player uses it to know that a YouTube video
+     * playing is an Apple song's video — the choice is persisted in `song_edit`, so it survives a
+     * menu that started it elsewhere and a restart that restored the queue.
+     */
+    @Query("SELECT songId FROM song_edit WHERE videoId = :videoId LIMIT 1")
+    suspend fun songIdForVideo(videoId: String): String?
+
     @Query("UPDATE song SET inLibrary = NULL WHERE source = 'APPLE' AND appleAddedAt IS NULL AND inLibrary IS NOT NULL")
     fun clearLibraryStampForUnplaced()
 

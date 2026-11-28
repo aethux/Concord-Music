@@ -330,6 +330,8 @@ private fun PlayerSheet(
     val database = com.mochyy.mochymusic.LocalDatabase.current
     // Concord: which Apple song's video is up, so the same button can put the song back
     var appleVideoSource by remember { mutableStateOf<String?>(null) }
+    // the song whose chosen video is what's playing, when this player did not start it itself
+    var derivedAppleSource by remember { mutableStateOf<String?>(null) }
     var appleVideoId by remember { mutableStateOf<String?>(null) }
     // Concord: the song whose video had no YouTube match, so the picker can be opened for it
     var pickVideoFor by remember { mutableStateOf<com.mochyy.mochymusic.models.MediaMetadata?>(null) }
@@ -922,7 +924,20 @@ private fun PlayerSheet(
         )
         // Concord: the Apple video is up while its own item is the one playing — the player may be in
         // the video style or back in a normal one, and either way the same button puts the song back
-        val inAppleVideo = appleVideoSource != null && appleVideoId != null && trackInfo.mediaId == appleVideoId
+        // Concord: a video started from a song menu or restored after a restart leaves no local
+        // state — the pick is in `song_edit`, so the song is looked up from what is playing.
+        val playingMedia = trackInfo.mediaId
+        LaunchedEffect(playingMedia) {
+            derivedAppleSource = if (playingMedia.isBlank() || playingMedia.startsWith("AM_")) {
+                null
+            } else {
+                runCatching { database.songIdForVideo(playingMedia) }.getOrNull()
+            }
+        }
+        val videoSongId = appleVideoSource ?: derivedAppleSource
+        val inAppleVideo = videoSongId != null &&
+            (appleVideoId == playingMedia || (appleVideoId == null && derivedAppleSource != null))
+        android.util.Log.i("ConcordVideo", "state: source=$videoSongId id=$appleVideoId media=$playingMedia inAppleVideo=$inAppleVideo")
         fun menuActionActive(action: com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction): Boolean = when (action) {
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.LIKE -> trackInfo.liked
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SLEEP_TIMER -> playerConnection.service.sleepTimer.isActive
@@ -948,7 +963,8 @@ private fun PlayerSheet(
                         // Concord: one button, two states — see the video, then stop it and be back on
                         // the song's own audio
                         if (inAppleVideo) {
-                            val songId = appleVideoSource
+                            val songId = videoSongId
+                            android.util.Log.i("ConcordVideo", "STOP pressed: source=$songId id=$appleVideoId")
                             appleVideoSource = null
                             appleVideoId = null
                             // Concord: the session is what renders the frame. Re-queueing the song
@@ -973,8 +989,10 @@ private fun PlayerSheet(
                                         )
                                     }
                                 }
+                                android.util.Log.i("ConcordVideo", "STOP cleared pick, requeueing $songId")
                                 // the video replaced the queue, so the song has to be queued back
                                 songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
+                                    android.util.Log.i("ConcordVideo", "STOP queueing ${song.song.title}")
                                     playerConnection.playQueue(
                                         ListQueue(
                                             title = song.song.title,
@@ -1990,6 +2008,11 @@ private fun PlayerSheet(
                 // Concord: the confirm plays. Without this the sheet closed and "See video" had to be
                 // pressed again — the pick was saved but never started.
                 onPicked = { youtubeId ->
+                    // Concord: mark it as an Apple video. Only the "See video" match path set these,
+                    // so a video started from this picker left the button saying "See video" and had
+                    // no stop at all — the log showed source=null id=null with a video playing.
+                    appleVideoSource = song.id
+                    appleVideoId = youtubeId
                     pickVideoFor = null
                     appleVideoScope.launch { playYouTubeVideo(playerConnection, youtubeId) }
                 },

@@ -559,9 +559,13 @@ class AppleImport(
                 // reached the library through a YouTube-era import were stamped YOUTUBE, and the
                 // library queries skip YOUTUBE — so the song sat in the library and never appeared
                 // in it. That is what "added but I can't see it" was.
+                // Concord: an `AM_` id is Apple's own — it is built from a catalogue id — so a row
+                // carrying one is an Apple song whatever it was stamped with. Library queries skip
+                // 'YOUTUBE', and a row stamped that way was in the library and invisible in it.
                 db.execSQL(
                     "UPDATE song SET source = 'APPLE' " +
-                        "WHERE appleAddedAt IS NOT NULL AND source != 'APPLE'",
+                        "WHERE (appleAddedAt IS NOT NULL OR substr(id, 1, 3) = 'AM_') " +
+                        "AND source != 'APPLE'",
                 )
             }
         }.onFailure { timber.log.Timber.e(it, "writing Apple's order stopped part way") }

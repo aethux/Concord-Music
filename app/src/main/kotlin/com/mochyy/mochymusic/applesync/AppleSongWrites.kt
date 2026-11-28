@@ -418,6 +418,10 @@ object AppleSongWrites {
         val database = entry.database()
         val row = database.getSongById(songId)?.song ?: return false
         val flipped = row.copy(
+            // Concord: an Apple library song is an Apple song. The row could still be stamped
+            // YOUTUBE from an older import, and every library query skips YOUTUBE — so an add
+            // succeeded, showed its toast, and the song stayed invisible until the next sync.
+            source = com.mochyy.mochymusic.db.entities.SongSource.Apple,
             liked = liked,
             likedDate = when {
                 !liked -> null

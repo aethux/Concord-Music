@@ -937,7 +937,6 @@ private fun PlayerSheet(
         val videoSongId = appleVideoSource ?: derivedAppleSource
         val inAppleVideo = videoSongId != null &&
             (appleVideoId == playingMedia || (appleVideoId == null && derivedAppleSource != null))
-        android.util.Log.i("ConcordVideo", "state: source=$videoSongId id=$appleVideoId media=$playingMedia inAppleVideo=$inAppleVideo")
         fun menuActionActive(action: com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction): Boolean = when (action) {
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.LIKE -> trackInfo.liked
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SLEEP_TIMER -> playerConnection.service.sleepTimer.isActive
@@ -968,7 +967,6 @@ private fun PlayerSheet(
                         // the song's own audio
                         if (inAppleVideo) {
                             val songId = videoSongId
-                            android.util.Log.i("ConcordVideo", "STOP pressed: source=$songId id=$appleVideoId")
                             appleVideoSource = null
                             appleVideoId = null
                             // Concord: the session is what renders the frame. Re-queueing the song
@@ -993,10 +991,8 @@ private fun PlayerSheet(
                                         )
                                     }
                                 }
-                                android.util.Log.i("ConcordVideo", "STOP cleared pick, requeueing $songId")
                                 // the video replaced the queue, so the song has to be queued back
                                 songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
-                                    android.util.Log.i("ConcordVideo", "STOP queueing ${song.song.title}")
                                     playerConnection.playQueue(
                                         ListQueue(
                                             title = song.song.title,

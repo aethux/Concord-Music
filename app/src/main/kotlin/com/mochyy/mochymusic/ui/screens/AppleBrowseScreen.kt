@@ -31,6 +31,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -81,6 +85,9 @@ fun AppleBrowseScreen(
     navController: NavController,
     viewModel: AppleBrowseViewModel = hiltViewModel(),
 ) {
+    // Concord: pull to re-read this page from Apple
+    val pullState = rememberPullToRefreshState()
+    var pulling by remember { mutableStateOf(false) }
     val playerConnection = LocalPlayerConnection.current ?: return
     val sections by viewModel.sections.collectAsState()
     val failed by viewModel.failed.collectAsState()
@@ -119,7 +126,21 @@ fun AppleBrowseScreen(
                 )
             }
             else -> LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .pullToRefresh(
+                        state = pullState,
+                        isRefreshing = pulling,
+                        onRefresh = {
+                            if (pulling) return@pullToRefresh
+                            pulling = true
+                            viewModel.retry()
+                            scope.launch {
+                                delay(900)
+                                pulling = false
+                            }
+                        },
+                    ),
                 contentPadding = PaddingValues(top = 10.dp, bottom = bottomInset + 24.dp),
             ) {
                 val loaded = sections

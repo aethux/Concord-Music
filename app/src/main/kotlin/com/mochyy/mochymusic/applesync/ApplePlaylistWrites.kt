@@ -407,8 +407,28 @@ object ApplePlaylistWrites {
             return false
         }
         if (!playlist.isEditable) {
-            entry.dao().audit(audit("REPLACE_TRACKS", remoteId, "REFUSE", reason = "PLAYLIST_NOT_EDITABLE"))
-            if (!quiet) TopToaster.error(context.getString(R.string.apple_playlist_not_editable))
+            // a collaborative playlist reports canEdit:false even for its owner, and Apple answers
+            // 500 "Unable to update tracks" to every write shape on it (probed 2026-11-28, four
+            // shapes, including a PUT of the list unchanged) — so the refusal is right, and it is a
+            // different fact from a playlist that is merely not ours
+            val collaborative = runCatching { entry.dao().playlistMeta(playlistId)?.collaborative == true }
+                .getOrDefault(false)
+            entry.dao().audit(
+                audit(
+                    "REPLACE_TRACKS",
+                    remoteId,
+                    "REFUSE",
+                    reason = if (collaborative) "COLLABORATIVE" else "PLAYLIST_NOT_EDITABLE",
+                ),
+            )
+            if (!quiet) {
+                TopToaster.error(
+                    context.getString(
+                        if (collaborative) R.string.apple_playlist_collaborative
+                        else R.string.apple_playlist_not_editable,
+                    ),
+                )
+            }
             return false
         }
         val decision = AppleGuard.decide(
@@ -474,6 +494,8 @@ object ApplePlaylistWrites {
             }
         }
 
+        // Apple's list once the add below has run, if it ran: the diff at the end is against it
+        var afterRows: List<TrackRow>? = null
         if (unresolved.isNotEmpty()) {
             val added = addTracks(tokens, remoteId, unresolved.distinctBy { it.id })
             entry.dao().audit(
@@ -518,6 +540,7 @@ object ApplePlaylistWrites {
             }
             order.clear()
             order += rebuilt
+            afterRows = after
         }
 
         if (order.isEmpty()) {
@@ -526,30 +549,70 @@ object ApplePlaylistWrites {
             return false
         }
 
-        val body = buildJsonObject {
-            putJsonArray("data") {
-                order.forEach { row ->
-                    addJsonObject {
-                        put("id", row.id)
-                        put("type", row.type)
+        // everything Apple should hold, in this app's order, against what it holds right now
+        val appleNow = afterRows ?: current
+        val wanted = order.map { it.id }
+        val wantedSet = wanted.toSet()
+        val toRemove = appleNow.filterNot { it.id in wantedSet }
+        val keep = appleNow.filter { it.id in wantedSet }.map { it.id }
+
+        // Removal is its own call — the one Apple's own client sends:
+        // `DELETE …/tracks?ids[library-songs]=<id>,<id>&mode=all` (probed 2026-11-28: 204 for a
+        // batch of two, and the web player's own code builds exactly this). The PUT below can
+        // express a removal too, but it rewrites every row of the list, so it is kept for the one
+        // thing only it can do: moving a row.
+        val removeByPut = toRemove.any { it.type != "library-songs" }
+        if (toRemove.isNotEmpty() && !removeByPut) {
+            val ids = toRemove.joinToString(",") { it.id }
+            val answer = request(
+                tokens,
+                "DELETE",
+                "/v1/me/library/playlists/$remoteId/tracks?ids[library-songs]=$ids&mode=all",
+                null,
+            )
+            val removed = answer.status in 200..299
+            entry.dao().audit(
+                audit(
+                    op = "REMOVE_TRACKS",
+                    target = remoteId,
+                    decision = if (removed) "ALLOW" else "ERROR",
+                    reason = if (removed) null else "Apple answered ${answer.status}",
+                    httpStatus = answer.status,
+                ),
+            )
+            if (!removed) {
+                if (!quiet) TopToaster.error(context.getString(R.string.apple_playlist_failed))
+                return false
+            }
+        }
+
+        // the order moved, or a removal the DELETE could not name: one PUT of the whole list
+        if (removeByPut || keep != wanted) {
+            val body = buildJsonObject {
+                putJsonArray("data") {
+                    order.forEach { row ->
+                        addJsonObject {
+                            put("id", row.id)
+                            put("type", row.type)
+                        }
                     }
                 }
+            }.toString()
+            val answer = request(tokens, "PUT", "/v1/me/library/playlists/$remoteId/tracks", body)
+            val ok = answer.status in 200..299
+            entry.dao().audit(
+                audit(
+                    op = "REPLACE_TRACKS",
+                    target = remoteId,
+                    decision = if (ok) "ALLOW" else "ERROR",
+                    reason = if (ok) null else "Apple answered ${answer.status}",
+                    httpStatus = answer.status,
+                ),
+            )
+            if (!ok) {
+                if (!quiet) TopToaster.error(context.getString(R.string.apple_playlist_failed))
+                return false
             }
-        }.toString()
-        val answer = request(tokens, "PUT", "/v1/me/library/playlists/$remoteId/tracks", body)
-        val ok = answer.status in 200..299
-        entry.dao().audit(
-            audit(
-                op = "REPLACE_TRACKS",
-                target = remoteId,
-                decision = if (ok) "ALLOW" else "ERROR",
-                reason = if (ok) null else "Apple answered ${answer.status}",
-                httpStatus = answer.status,
-            ),
-        )
-        if (!ok) {
-            if (!quiet) TopToaster.error(context.getString(R.string.apple_playlist_failed))
-            return false
         }
         entry.dao().saveLink(link.copy(lastSignature = maps.joinToString(",") { it.songId }))
         return true
@@ -601,7 +664,9 @@ object ApplePlaylistWrites {
                 }
             }
         }.toString()
-        val answer = request(tokens, "POST", "/v1/me/library/playlists/$remoteId/tracks", body)
+        // `representation=resources` is what Apple's own web player sends on this call (its bundle's
+        // requestAddToPlaylist); without it the row comes back without the resource it just added
+        val answer = request(tokens, "POST", "/v1/me/library/playlists/$remoteId/tracks?representation=resources", body)
         return answer.status in 200..299
     }
 

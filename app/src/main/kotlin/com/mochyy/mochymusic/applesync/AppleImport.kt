@@ -102,9 +102,9 @@ class AppleImport(
 
         val songs = alreadyRead ?: run {
             AppleSyncStatus.start("Reading your Apple Music library…")
-            client.librarySongs { read ->
-                AppleSyncStatus.update(phase = "Reading your library…", songs = read)
-            }
+            client.librarySongs(
+                onPage = { read -> AppleSyncStatus.update(phase = "Reading your library…", songs = read) },
+            )
         }
 
         AppleSyncStatus.update(phase = "Reading your favourites…", songs = songs.size, totalSongs = songs.size)
@@ -299,6 +299,9 @@ class AppleImport(
             }
 
             if (songId in known) {
+                // (the row's place in Apple's order is written by writeAppleOrder() below, in one
+                // pass for every song — doing it here as well cost a read per song per sync:
+                // library import went from ~1.5s to 14s)
                 // a song a playlist brought in becomes a library song the moment Apple's library has it
                 if (songId in outsideLibrary) {
                     runCatching {
@@ -345,7 +348,13 @@ class AppleImport(
                     albumId = song.albumId?.let(AppleAlbums::id),
                     liked = favourite,
                     likedDate = if (favourite) LocalDateTime.now() else null,
-                    inLibrary = LocalDateTime.now(),
+                    // Concord: only a song in Apple's library gets this stamp. It used to be set on
+                    // every row the import wrote, playlist-only songs included, which made
+                    // "inLibrary" mean "we hold a row" and broke Add to library for those songs.
+                    inLibrary = if (song.appleOrder != null) LocalDateTime.now() else null,
+                    // its place in Apple's own order: the one thing that can order this library
+                    // the way Apple's app does
+                    appleOrder = song.appleOrder,
                     // Concord: the one change from Mocha's copy. Its table only ever held YouTube and
                     // local rows; music.db now records which catalogue a row came from, and this is
                     // the only place Apple rows are created.
@@ -438,6 +447,8 @@ class AppleImport(
         }
         // Cider's Genres tab groups by genre name, and Apple's *library* rows carry genre **ids**
         // ("13", "3"), not names. The catalogue answer has the names, so they are read in batches of
+        writeAppleOrder(songs)
+
         // 100 — about fifteen requests for a whole library, and only for rows that have none yet.
         runCatching {
             val storefront = client.storefront()
@@ -503,4 +514,57 @@ class AppleImport(
         )
         return Result(added = added, skipped = skipped, liked = liked, albums = albumResult.albums)
     }
+
+    /**
+     * Concord: Apple's order in one pass, deliberately outside [run].
+     *
+     * Two reasons it is its own function: it must not depend on any branch above (a song that just
+     * entered the library, or an upload, was skipped by the per-song path and lost its place, which
+     * removed it from the library list); and [run] was already near the compiler's instruction limit
+     * before this, so the pass tipped it over and cost the method its optimisation.
+     */
+    private suspend fun writeAppleOrder(songs: List<RemoteSong>) {
+        val placed = songs.mapNotNull { song ->
+            song.appleOrder?.let { order -> "AM_${song.catalogId ?: song.libraryId}" to order }
+        }
+        if (placed.isEmpty()) return
+        runCatching {
+            database.withTransaction {
+                val db = database.openHelper.writableDatabase
+                // wipe first: a song removed in Apple Music must stop being a library song here, and
+                // this is the only thing that can tell us it went
+                clearAppleOrder()
+                // a song with no place in Apple's order is not in the library, whatever stamp an
+                // older import left on it
+                clearLibraryStampForUnplaced()
+                // then one CASE statement per 150 songs instead of one UPDATE per song. The per-row
+                // version cost nine seconds of every sync (measured: library import 1.0s → 10.5s).
+                placed.chunked(150).forEach { chunk ->
+                    val ids = chunk.joinToString(",") { "'" + it.first.replace("'", "''") + "'" }
+                    val cases = buildString {
+                        chunk.forEach { (id, order) ->
+                            append("WHEN '").append(id.replace("'", "''")).append("' THEN ").append(order).append(' ')
+                        }
+                    }
+                    db.execSQL("UPDATE song SET appleAddedAt = CASE id $cases END WHERE id IN ($ids)")
+                }
+                // and the other direction: a song Apple places in its own order *is* in the library.
+                // Rows written before the stamp existed never got one — KALYANI (Remix) had position
+                // 686 and no stamp, so the app offered Add for a song already in the library.
+                db.execSQL(
+                    "UPDATE song SET inLibrary = ${System.currentTimeMillis()} " +
+                        "WHERE appleAddedAt IS NOT NULL AND inLibrary IS NULL",
+                )
+                // and the source: a song Apple places in its library is an Apple song. Rows that
+                // reached the library through a YouTube-era import were stamped YOUTUBE, and the
+                // library queries skip YOUTUBE — so the song sat in the library and never appeared
+                // in it. That is what "added but I can't see it" was.
+                db.execSQL(
+                    "UPDATE song SET source = 'APPLE' " +
+                        "WHERE appleAddedAt IS NOT NULL AND source != 'APPLE'",
+                )
+            }
+        }.onFailure { timber.log.Timber.e(it, "writing Apple's order stopped part way") }
+    }
+
 }

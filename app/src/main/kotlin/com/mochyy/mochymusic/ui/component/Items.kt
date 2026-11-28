@@ -2,6 +2,8 @@
 
 package com.mochyy.mochymusic.ui.component
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -98,6 +100,7 @@ import com.mochyy.mochymusic.db.entities.Album
 import com.mochyy.mochymusic.db.entities.Artist
 import com.mochyy.mochymusic.db.entities.Playlist
 import com.mochyy.mochymusic.db.entities.Song
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.ui.utils.resize
@@ -378,7 +381,7 @@ fun SongListItem(
         if (song.song.explicit) {
             Icon.Explicit()
         }
-        if (showInLibraryIcon && song.song.inLibrary != null) {
+        if (showInLibraryIcon && rememberInLibrary(song.song)) {
             Icon.Library()
         }
         if (showDownloadIcon) {
@@ -461,7 +464,7 @@ fun SongGridItem(
         if (showLikedIcon && song.song.liked) {
             Icon.Favorite()
         }
-        if (showInLibraryIcon && song.song.inLibrary != null) {
+        if (showInLibraryIcon && rememberInLibrary(song.song)) {
             Icon.Library()
         }
         if (showDownloadIcon) {
@@ -1549,4 +1552,23 @@ fun LikedSongsThumbnail(
             .size(size)
             .clip(shape),
     )
+
+}
+
+/**
+ * Concord: membership as the database knows it.
+ *
+ * A row built from an API answer (a search result, a shelf) carries no library stamp, so asking the
+ * object itself always said "not in the library" — the tick never appeared after an add. This reads
+ * the stored row and follows it as it changes.
+ */
+@Composable
+private fun rememberInLibrary(song: com.mochyy.mochymusic.db.entities.SongEntity): Boolean {
+    val database = LocalDatabase.current
+    val stored by remember(song.id) {
+        database.song(song.id)
+            .map { row -> row?.song?.isInLibrary() == true }
+            .distinctUntilChanged()
+    }.collectAsState(initial = song.isInLibrary())
+    return stored
 }

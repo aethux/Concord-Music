@@ -548,7 +548,14 @@ enum class AlbumFilter {
     UPLOADED
 }
 
+/** Concord: the choices a sort picker offers. Apple's order is not one of them any more — "date
+ *  added" is read from Apple's own order now, so offering both was the same list under two names. */
+val SongSortOptions: List<SongSortType>
+    get() = SongSortType.entries.filter { it != SongSortType.APPLE_ORDER }
+
 enum class SongSortType {
+    /** Concord: Apple's own order — the date each song was added to the Apple library, newest first */
+    APPLE_ORDER,
     CREATE_DATE,
     NAME,
     ARTIST,

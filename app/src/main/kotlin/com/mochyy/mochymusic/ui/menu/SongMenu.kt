@@ -164,11 +164,24 @@ fun SongMenu(
 
     // the four cards at the top read live state: shuffle from the player, membership from the row
     val shuffleOn by playerConnection.shuffleModeEnabled.collectAsState()
-    val inLibrary = song.song.inLibrary != null
+    // Concord: "in the library" means Apple's library, not "we hold a row for it". A song that only
+    // arrived with a playlist has no place in Apple's order, so the menu offers Add to library, and
+    // the write below really adds it — which is what Apple's own app offers in the same spot.
+    val inLibrary = if (song.song.source == com.mochyy.mochymusic.db.entities.SongSource.Apple) {
+        song.song.appleOrder != null
+    } else {
+        song.song.inLibrary != null
+    }
     val toggleLibrary: () -> Unit = {
         if (song.id.startsWith("AM_")) {
             // an Apple row changes membership on Apple, never through a YouTube feedback token
-            coroutineScope.launch { AppleSongWrites.setLibrary(context, song.song, add = !inLibrary) }
+            // Concord: the write must outlive the menu. Launched from the menu's own scope it was
+            // cancelled the moment the sheet closed — the audit recorded
+            // "rememberCoroutineScope left the composition" and nothing reached Apple. So it runs on
+            // a scope that belongs to the process, like the swipe action already does.
+            com.mochyy.mochymusic.ui.component.AppleWriteScope.launch {
+                AppleSongWrites.setLibrary(context, song.song, add = !inLibrary)
+            }
         } else {
             val token = if (inLibrary) song.song.libraryRemoveToken else song.song.libraryAddToken
             token?.let { feedback -> coroutineScope.launch { YouTube.feedback(listOf(feedback)) } }

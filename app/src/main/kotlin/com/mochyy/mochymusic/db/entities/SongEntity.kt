@@ -36,6 +36,14 @@ data class SongEntity(
     val likedDate: LocalDateTime? = null,
     val totalPlayTime: Long = 0,
     val inLibrary: LocalDateTime? = null,
+    /**
+     * Concord: the song's place in Apple's own library order, 0 = newest added. Apple sends no
+     * per-song date, so the position is what we keep. The column is still called `appleAddedAt`
+     * because `MIGRATION_46_47` already added it under that name on the debug install; renaming a
+     * column means rebuilding the table, which is not worth it for a name.
+     */
+    @ColumnInfo(name = "appleAddedAt")
+    val appleOrder: Int? = null,
     val dateDownload: LocalDateTime? = null,
     @ColumnInfo(name = "isLocal", defaultValue = false.toString())
     val isLocal: Boolean = false,
@@ -100,6 +108,20 @@ data class SongEntity(
         isUploaded = !isUploaded
     )
 }
+
+/**
+ * Concord: whether this song belongs to the library that matters.
+ *
+ * For an Apple row that is Apple's own library, which we know by the place Apple gave it in its own
+ * order — not by the stamp written when we imported a row, because a song that arrived with a
+ * playlist also got that stamp. Every caller used to test `inLibrary != null`, so a playlist-only
+ * song read as "in the library" and could never be added to the real one.
+ */
+fun SongEntity.isInLibrary(): Boolean =
+    // the import now sets this stamp only for songs in Apple's library, and the sync clears it for
+    // songs Apple no longer lists, so the stamp is the one answer that also flips the moment a write
+    // succeeds — Apple's order alone would lag until the next sync.
+    inLibrary != null
 
 /** Concord: the values [SongEntity.source] holds. */
 object SongSource {

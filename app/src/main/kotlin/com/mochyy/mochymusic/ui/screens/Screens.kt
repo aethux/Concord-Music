@@ -27,8 +27,10 @@ sealed class Screens(
      */
     object Browse : Screens(
         titleId = R.string.browse_new,
-        iconIdInactive = R.drawable.grid_view,
-        iconIdActive = R.drawable.grid_view_filled,
+        // Concord: the tab bar's other icons are Mochy's own rounded SVGs in res/raw, so New gets a
+        // round mark of its own (a disc with a sparkle) in the same stroke instead of a Material grid
+        iconIdInactive = R.raw.browse_new,
+        iconIdActive = R.raw.browse_new_filled,
         route = "apple_browse"
     )
 

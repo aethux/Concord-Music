@@ -81,7 +81,13 @@ interface DatabaseDao {
     fun songsByRowIdAsc(): Flow<List<Song>>
 
     @Transaction
-    @Query("SELECT * FROM song WHERE inLibrary IS NOT NULL AND source != 'YOUTUBE' ORDER BY inLibrary")
+    // Concord: "date added" is Apple's own order for Apple songs. `inLibrary` is the stamp we write
+    // on import, and every row got nearly the same one — ordering by it looked random. Rows with no
+    // Apple place keep the stamp as their fallback, so nothing YouTube-era moves.
+    @Query(
+        """SELECT * FROM song WHERE inLibrary IS NOT NULL AND source != 'YOUTUBE'
+           ORDER BY CASE WHEN appleAddedAt IS NULL THEN 1 ELSE 0 END, appleAddedAt, inLibrary"""
+    )
     fun songsByCreateDateAsc(): Flow<List<Song>>
 
     @Transaction
@@ -96,6 +102,8 @@ interface DatabaseDao {
         sortType: SongSortType,
         descending: Boolean,
     ) = when (sortType) {
+        // Apple's order is applied in the page, from the row's own appleAddedAt
+        SongSortType.APPLE_ORDER -> songsByCreateDateAsc()
         SongSortType.CREATE_DATE -> songsByCreateDateAsc()
         SongSortType.NAME ->
             songsByNameAsc().map { songs ->
@@ -146,6 +154,8 @@ interface DatabaseDao {
         sortType: SongSortType,
         descending: Boolean,
     ) = when (sortType) {
+        // Apple's order is applied in the page, from the row's own appleAddedAt
+        SongSortType.APPLE_ORDER -> localSongsByCreateDateAsc()
         SongSortType.CREATE_DATE -> localSongsByCreateDateAsc()
         SongSortType.NAME ->
             localSongsByNameAsc().map { songs ->
@@ -196,6 +206,8 @@ interface DatabaseDao {
         sortType: SongSortType,
         descending: Boolean,
     ) = when (sortType) {
+        // Apple's order is applied in the page, from the row's own appleAddedAt
+        SongSortType.APPLE_ORDER -> likedSongsByCreateDateAsc()
         SongSortType.CREATE_DATE -> likedSongsByCreateDateAsc()
         SongSortType.NAME ->
             likedSongsByNameAsc().map { songs ->
@@ -1312,6 +1324,8 @@ interface DatabaseDao {
         sortType: SongSortType,
         descending: Boolean
     ): Flow<List<Song>> = when (sortType) {
+        // Apple's order is applied in the page, from the row's own appleAddedAt
+        SongSortType.APPLE_ORDER -> downloadedSongsByCreateDateAsc()
         SongSortType.CREATE_DATE -> downloadedSongsByCreateDateAsc()
         SongSortType.NAME -> downloadedSongsByNameAsc().map { songs ->
             val collator = Collator.getInstance(Locale.getDefault())
@@ -1365,6 +1379,8 @@ interface DatabaseDao {
         sortType: SongSortType,
         descending: Boolean,
     ) = when (sortType) {
+        // Apple's order is applied in the page, from the row's own appleAddedAt
+        SongSortType.APPLE_ORDER -> uploadedSongsByCreateDateAsc()
         SongSortType.CREATE_DATE -> uploadedSongsByCreateDateAsc()
         SongSortType.NAME ->
             uploadedSongsByNameAsc().map { songs ->
@@ -1611,8 +1627,42 @@ interface DatabaseDao {
     @Query("DELETE FROM album_artist_map WHERE artistId = :artistId")
     fun deleteAlbumArtistLinks(artistId: String)
 
+    /**
+     * Concord: a song's place in Apple's own order. `IS NOT` so a null (never placed) row is written
+     * too, and a row already carrying this number is left alone.
+     */
+    @Query("UPDATE song SET appleAddedAt = :order WHERE id = :id AND appleAddedAt IS NOT :order")
+    fun setAppleOrder(id: String, order: Int)
+
+    /**
+     * Concord: every Apple position wiped before the pull numbers its rows again. Without this a
+     * song taken out of the library on Apple's side kept its old position and stayed in the library
+     * list for ever — one direction of the sync silently not working.
+     */
+    @Query("UPDATE song SET appleAddedAt = NULL WHERE source = 'APPLE' AND appleAddedAt IS NOT NULL")
+    fun clearAppleOrder()
+
+    /** Concord: a song with no place in Apple's order is not in Apple's library, whatever stamp it
+     *  carries from an older import. */
+    @Query("UPDATE song SET inLibrary = NULL WHERE source = 'APPLE' AND appleAddedAt IS NULL AND inLibrary IS NOT NULL")
+    fun clearLibraryStampForUnplaced()
+
     @Query("DELETE FROM artist WHERE id = :id")
     fun deleteArtistRow(id: String)
+
+    /**
+     * Concord: an artist with no song and no album behind it is not an artist anyone can open — it
+     * is what a merge leaves when a duplicate was written after the pass, and it shows in the list
+     * with no face and opens an empty page. Swept after each merge.
+     */
+    @Query(
+        """
+        DELETE FROM artist
+        WHERE id NOT IN (SELECT artistId FROM song_artist_map)
+          AND id NOT IN (SELECT artistId FROM album_artist_map)
+        """
+    )
+    fun deleteEmptyArtists()
 
     /** Every song's artist links in one read; a refresh compares these instead of asking per song. */
     @Query("SELECT songId, artistId FROM song_artist_map")
@@ -1625,6 +1675,8 @@ interface DatabaseDao {
      * Apple's library-artist rows carry no artwork of their own, and many catalogue twins have none
      * either. Cider still draws a cover for them: the first of the artist's library songs. That is
      * this pass — only where nothing is set, so a picture chosen by hand or Apple's own wins.
+     * Concord: any song counts, not only library ones. An artist credited only on playlist tracks
+     * drew blank for that reason alone.
      */
     @Query(
         """
@@ -1632,7 +1684,6 @@ interface DatabaseDao {
             SELECT s.thumbnailUrl FROM song s
             JOIN song_artist_map m ON m.songId = s.id
             WHERE m.artistId = artist.id
-              AND s.inLibrary IS NOT NULL
               AND s.thumbnailUrl IS NOT NULL AND s.thumbnailUrl != ''
             ORDER BY s.rowid DESC LIMIT 1
         )

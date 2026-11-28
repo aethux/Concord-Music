@@ -62,7 +62,7 @@ object ApplePlaylistImport {
     private const val IMPORT_VERSION = "12"
 
     /** How many playlists are read at once. Apple's API is latency-bound, not throughput-bound. */
-    private const val Reads = 4
+    private const val Reads = 15
 
     /**
      * Apple sends 1970-01-01T00:00:00Z for a collaborative playlist, and nothing for some others:
@@ -71,7 +71,12 @@ object ApplePlaylistImport {
     private fun String?.isUnknownStamp(): Boolean = this == null || startsWith("1970-01-01")
 
     /** Imports every playlist on the account, in Apple's own order. */
-    suspend fun run(context: Context, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result {
+    suspend fun run(
+        context: Context,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        /** the list the pull already read; null reads it here, which is the old behaviour */
+        remotes: List<RemotePlaylist> = emptyList(),
+    ): Result {
         val entry = EntryPointAccessors.fromApplication(
             context.applicationContext,
             AppleSongWritesEntryPoint::class.java,
@@ -82,7 +87,7 @@ object ApplePlaylistImport {
         val pair = runCatching { tokens.read() }.getOrNull() ?: return Result(0, 0, 0)
         val client = AppleClient(pair)
 
-        val remotes = runCatching { client.playlists() }.getOrDefault(emptyList())
+        val remotes = remotes.ifEmpty { runCatching { client.playlists() }.getOrDefault(emptyList()) }
         // the folder tree: the list just answered each playlist's parent, and the folders read names
         // them. One state row, replaced wholesale, so the library page can expand them in place.
         runCatching {
@@ -201,8 +206,11 @@ object ApplePlaylistImport {
                 return@forEach
             }
             // What Apple says this playlist holds, against what that read produced. A read that
-            // stopped early used to look exactly like a playlist that is that short.
-            runCatching {
+            // stopped early used to look exactly like a playlist that is that short. Two extra
+            // requests per read playlist, so they only run when the count actually disagrees: the
+            // membership below is read from the same rows either way.
+            val localCount = runCatching { database.playlistSongMaps(playlistId, 0).size }.getOrDefault(-1)
+            if (localCount != loaded.size) runCatching {
                 val libraryTotal = client.playlistTrackTotal(remote.id)
                 val catalogTotal = metas[playlistId]?.catalogId?.let { catalog ->
                     storefront?.let { sf -> client.catalogPlaylistTotal(catalog, sf) }

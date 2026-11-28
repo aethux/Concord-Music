@@ -8,6 +8,7 @@
 
 package com.mochyy.mochymusic.ui.screens.library
 
+import com.mochyy.mochymusic.importer.account.AccountService
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import com.mochyy.mochymusic.models.TransferBatch
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import com.mochyy.mochymusic.applesync.AppleSyncService
 import com.mochyy.mochymusic.applesync.AppleSyncStatus
+import com.mochyy.mochymusic.ui.screens.settings.importsync.AppleSyncCaption
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.LikedCover
 import com.mochyy.mochymusic.ui.component.LocalMenuState
@@ -128,7 +130,7 @@ fun LibraryHomeScreen(
     val collapse = rememberCollapseProgress(listState)
     val bottomInset = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
 
-    val openImportSheet = { menuState.showLibraryImportSheet() }
+    val openImportSheet = { menuState.showLibraryImportSheet(AccountService.APPLE_MUSIC) }
     val openImportProgress = { navController.navigate(ImportProgressRoute) }
     val resyncAll = rememberResyncAll(navController)
     val openTransfer = { kind: TransferKind -> menuState.showTransferSheet(kind, importViewModel) }
@@ -162,6 +164,11 @@ fun LibraryHomeScreen(
             isRefreshing = appleSync.running,
             onRefresh = { AppleSyncService.start(context, light = true) },
         ) {
+            // Concord: the refresh is a read of the library, so the page says how far it has got
+            // rather than spinning: one page of songs is 100 rows, and the total comes with the first
+            if (appleSync.running) {
+                item(key = "apple_sync_progress") { AppleSyncCaption(progress = appleSync) }
+            }
             item(key = "tabs") {
                 LibraryTabChips(
                     selected = tab,

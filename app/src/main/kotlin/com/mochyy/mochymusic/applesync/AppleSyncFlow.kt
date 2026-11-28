@@ -23,7 +23,9 @@ import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 object AppleSyncFlow {
 
@@ -44,6 +46,9 @@ object AppleSyncFlow {
     /** Keys in the sidecar's `sync_state`: the footer reads them without asking Apple anything. */
     const val KEY_LAST_SYNC_AT = "last_sync_at"
     const val KEY_LAST_SYNC_SUMMARY = "last_sync_summary"
+
+    /** The last refresh's per-phase wall time, e.g. `library pull=4200ms, playlists=13000ms`. */
+    const val KEY_LAST_SYNC_TIMINGS = "last_sync_timings"
 
     /** How many songs are waiting for "match it" or "keep it on YouTube". */
     const val KEY_UNMATCHED = "unmatched_count"
@@ -67,20 +72,50 @@ object AppleSyncFlow {
             val animatedCovers = runCatching { context.dataStore.get(AppleAnimatedCoversKey, true) }
                 .getOrDefault(true)
 
+            // Per-phase wall time. "took 29s" says nothing about which of the eight steps spent the
+            // seconds, and guessing at it is how the wrong thing gets optimised: logged for logcat,
+            // stored in the sidecar so it can be read off the phone without one.
+            // two of the reads below run at once, so this is touched from more than one coroutine
+            val phases = java.util.concurrent.ConcurrentHashMap<String, Long>()
+            suspend fun <T> timed(name: String, block: suspend () -> T): T {
+                val at = System.currentTimeMillis()
+                val value = block()
+                val ms = System.currentTimeMillis() - at
+                phases[name] = ms
+                Timber.tag("AppleSync").d("%s: %d ms", name, ms)
+                return value
+            }
+
             // the songs, and the album rows and motion covers AppleImport queues itself
             AppleSyncStatus.start("Reading Apple's artists…")
             // Cider reads the library's artists before its songs, so every song links to Apple's
             // own `r.…` row instead of inventing one from a name. A failed read costs the artist
             // ids for this run and nothing else: the import still falls back to the generated ids.
-            val artists = entry.tokens().read()?.let { pair ->
-                runCatching { AppleClient(pair).libraryArtists() }.getOrDefault(emptyList())
-            } ?: emptyList()
-            runCatching { AppleLibraryArtists.run(entry.database(), artists) }
+            //
+            // Run before the pull, not beside it: overlapping the two was measured on 2026-11-28 and
+            // made both slower (artists 2.0 → 6.5 s) for the same 12 s total — past ~15 requests the
+            // link, not the app, is the limit.
+            val artists = timed("artists read") {
+                entry.tokens().read()?.let { pair ->
+                    runCatching { AppleClient(pair).libraryArtists() }.getOrDefault(emptyList())
+                } ?: emptyList()
+            }
+            timed("artist rows") { runCatching { AppleLibraryArtists.run(entry.database(), artists) } }
 
             AppleSyncStatus.start("Reading Apple's library…")
-            val pulled = AppleLibraryPull(dao, entry.tokens(), light = light).run()
-            val songs = AppleImport(entry.database(), dao, entry.tokens(), animatedCovers)
-                .run(pulled.remote, pulled.rated)
+            val pullTiming = PageTiming()
+            val pulled = timed("library pull") {
+                AppleLibraryPull(dao, entry.tokens(), light = light, timing = pullTiming).run()
+            }
+            // the split that decides whether the pull is the network or this phone's parsing
+            phases["pull fetch"] = pullTiming.fetchMs.get()
+            phases["pull parse"] = pullTiming.parseMs.get()
+            phases["pull ratings"] = pullTiming.ratingsMs.get()
+            phases["pull save"] = pullTiming.saveMs.get()
+            val songs = timed("library import") {
+                AppleImport(entry.database(), dao, entry.tokens(), animatedCovers)
+                    .run(pulled.remote, pulled.rated)
+            }
 
             // A light refresh is the library and its favourites, nothing else: the pull-to-refresh
             // gesture. Reading 25 playlists and their 1,000 songs made the whole thing take a
@@ -91,42 +126,62 @@ object AppleSyncFlow {
                 // the playlists come with it, so one refresh leaves nothing behind - and it says so,
                 // because a silent third phase looked like a stuck refresh
                 AppleSyncStatus.start("Importing playlists…")
-                runCatching { ApplePlaylistImport.run(context.applicationContext, onPlaylistProgress) }.getOrNull()
+                timed("playlists") {
+                    runCatching {
+                        // the list was already read by the pull: asking Apple for it twice was a
+                        // whole extra round trip on every full refresh
+                        ApplePlaylistImport.run(
+                            context.applicationContext,
+                            onPlaylistProgress,
+                            remotes = pulled.remotePlaylists,
+                        )
+                    }
+                        // a swallowed failure here is a refresh that silently does no playlists, which
+                        // is exactly the shape of the old "silent third phase"
+                        .onFailure { Timber.tag("AppleSync").w(it, "playlist import failed") }
+                        .getOrNull()
+                }
             }
 
             // an artist Apple gives no picture for still gets a cover: the first of its library
             // songs, the one Apple's own lists show. After the playlists, because that import can
             // still create an artist row of its own.
-            runCatching { entry.database().fillArtistCoversFromSongs() }
+            timed("artist covers") { runCatching { entry.database().fillArtistCoversFromSongs() } }
 
             // Apple is the library of record: a song it no longer lists leaves this library on the
             // same refresh. Both id dialects go in: an upload has no catalogue id, and its row here
             // is keyed by the library one (`AM_i.…`), so passing catalogue ids alone marked every
             // upload gone. Nothing is deleted — the row, its history and any downloaded file stay.
-            val left = runCatching {
-                AppleRemoved.prune(
-                    dao,
-                    entry.database(),
-                    pulled.remote.flatMap { listOfNotNull(it.catalogId, it.libraryId) },
-                )
-            }.getOrDefault(0)
+            val left = timed("removals") {
+                runCatching {
+                    AppleRemoved.prune(
+                        dao,
+                        entry.database(),
+                        pulled.remote.flatMap { listOfNotNull(it.catalogId, it.libraryId) },
+                    )
+                }.getOrDefault(0)
+            }
 
             // Apple wins a duplicate, so the refresh itself folds any it can find instead of leaving
             // that until someone opens the review screen. Capped, and never fatal to the refresh.
-            if (!light) {
+            // Only when there is something to fold: a refresh that added nothing and left no song
+            // waiting has nothing for this pass to do, and it is the one phase that searches YouTube.
+            val waiting = runCatching { dao.state(KEY_UNMATCHED)?.toIntOrNull() ?: 0 }.getOrDefault(0)
+            if (!light && (songs.added > 0 || waiting > 0)) {
                 AppleSyncStatus.start("Matching what Apple has…")
-                runCatching { AppleReconcile.run(context.applicationContext, limit = 10) }
+                timed("reconcile") { runCatching { AppleReconcile.run(context.applicationContext, limit = 10) } }
             }
 
             // one act, one artist row, last: the library list, a song's catalogue artist and the
             // older YouTube import each wrote their own, and a playlist item inserted with a name for
             // an id creates one more, so this runs after every writer rather than beside them
-            val mergedArtists = runCatching { AppleArtistMerge.run(entry.database()) }
-                .getOrNull()?.merged ?: 0
+            val mergedArtists = timed("artist merge") {
+                runCatching { AppleArtistMerge.run(entry.database()) }.getOrNull()?.merged ?: 0
+            }
 
             val tookMs = System.currentTimeMillis() - startedAt
             val message = describe(songs, playlists, left, mergedArtists, tookMs)
-            record(dao, message)
+            record(dao, message, phases, light)
             // the card and the notification finish with the same sentence
             AppleSyncStatus.update(phase = "Done")
             AppleSyncStatus.finish(message)
@@ -189,10 +244,28 @@ object AppleSyncFlow {
         else -> "${ms / 60_000}m ${(ms % 60_000) / 1000}s"
     }
 
-    private suspend fun record(dao: com.mochyy.mochymusic.applesync.db.AppleSyncDao, message: String) {
+    private suspend fun record(
+        dao: com.mochyy.mochymusic.applesync.db.AppleSyncDao,
+        message: String,
+        phases: Map<String, Long> = emptyMap(),
+        light: Boolean = false,
+    ) {
         runCatching {
             dao.saveState(AppleStateEntity(KEY_LAST_SYNC_AT, System.currentTimeMillis().toString()))
             dao.saveState(AppleStateEntity(KEY_LAST_SYNC_SUMMARY, message))
+            // the per-phase numbers, so "why is it slow" is answered by reading a row rather than by
+            // guessing which step it is
+            if (phases.isNotEmpty()) {
+                dao.saveState(
+                    AppleStateEntity(
+                        KEY_LAST_SYNC_TIMINGS,
+                        // which kind of run this was, first: a light refresh skips playlists entirely,
+                        // and without this a missing phase cannot be told from a broken one
+                        (if (light) "light, " else "full, ") +
+                            phases.entries.joinToString(", ") { (name, ms) -> "$name=${ms}ms" },
+                    ),
+                )
+            }
         }
         // the home feed is built from the library this refresh has just rewritten, so a stored copy
         // of it is now the one thing that would be wrong

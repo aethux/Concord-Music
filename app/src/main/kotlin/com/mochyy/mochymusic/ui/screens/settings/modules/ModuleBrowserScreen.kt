@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.core.updater.DiscordUrl
 import com.mochyy.mochymusic.modules.ModuleRegistry.LinkCheck
 import com.mochyy.mochymusic.modules.browser.FeedKind
 import com.mochyy.mochymusic.modules.browser.FeedModule
@@ -144,8 +143,10 @@ fun ModuleBrowserScreen(
                 BrowserNote(
                     title = stringResource(R.string.module_browser_join_title),
                     body = name?.let { stringResource(R.string.module_browser_join_body_named, it) } ?: stringResource(R.string.module_browser_join_body),
-                    primary = stringResource(R.string.module_browser_join),
-                    onPrimary = { context.openDevUrl(current.invite ?: DiscordUrl) },
+                    // Concord: a module that brings no invite of its own gets no Join button — there is
+                    // no server of ours to fall back to, and Mochy's invite is not ours to hand out
+                    primary = current.invite?.let { stringResource(R.string.module_browser_join) },
+                    onPrimary = { current.invite?.let(context::openDevUrl) },
                     secondary = stringResource(R.string.module_browser_check_again),
                     onSecondary = viewModel::reload,
                 )

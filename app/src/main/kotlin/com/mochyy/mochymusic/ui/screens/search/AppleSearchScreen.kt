@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalDatabase
@@ -97,7 +99,13 @@ import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.component.navigateToTab
+import com.mochyy.mochymusic.ui.component.LocalMenuState
+import com.mochyy.mochymusic.ui.component.SongSwipeBox
+import com.mochyy.mochymusic.ui.component.librarySwipeAction
+import com.mochyy.mochymusic.ui.component.queueSwipeAction
+import com.mochyy.mochymusic.ui.menu.SongMenu
 import com.mochyy.mochymusic.ui.player.asMediaItem
+import com.mochyy.mochymusic.ui.player.asSong
 import com.mochyy.mochymusic.ui.player.openAppleMusicVideo
 import com.mochyy.mochymusic.ui.screens.library.showLibraryImportSheet
 import com.mochyy.mochymusic.utils.makeTimeString
@@ -153,6 +161,7 @@ fun AppleSearchScreen(
     val pauseSearchHistory by rememberPreference(PauseSearchHistoryKey, defaultValue = false)
     val profilePicStr by rememberPreference(ProfilePicUriKey, defaultValue = "")
     val sheets = LocalZoomOutOverlayState.current
+    val menuState = LocalMenuState.current
     val bottomInset = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
 
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -168,6 +177,10 @@ fun AppleSearchScreen(
 
     val categories by viewModel.categories.collectAsState()
     val signedOut by viewModel.signedOut.collectAsState()
+    // Concord: the landing's session answer is taken once, in the viewmodel's start; ask again when
+    // this page comes back, and once the sign-in sheet closes, so a sign-in made while the app was
+    // running is seen instead of the tile-less landing it took a moment earlier.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (signedOut) viewModel.retryCategories() }
     val suggestions by viewModel.suggestions.collectAsState()
     val results by viewModel.results.collectAsState()
     val localResult by localSearch.result.collectAsState()
@@ -272,6 +285,20 @@ fun AppleSearchScreen(
             is Playlist -> navController.navigate("local_playlist/${item.id}")
         }
     }
+    // a song row's menu is the app's own sheet, opened on the catalogue row: everything a library
+    // row offers, with Apple's writes behind it. The other kinds have no song menu, so no dots.
+    val openSongMenu: (AppleSearchItem) -> Unit = { item ->
+        menuState.show {
+            SongMenu(
+                originalSong = item.asSong(),
+                navController = navController,
+                onDismiss = menuState::dismiss,
+            )
+        }
+    }
+    val menuFor: (AppleSearchItem) -> (() -> Unit)? = { item ->
+        if (item.kind == AppleSearchItem.Kind.Song) ({ openSongMenu(item) }) else null
+    }
     val openApple: (AppleSearchItem) -> Unit = { item ->
         when (item.kind) {
             AppleSearchItem.Kind.Song -> {
@@ -348,7 +375,12 @@ fun AppleSearchScreen(
     ) {
         if (signedOut && shown == null && query.text.isEmpty()) {
             AppleSignInPrompt(
-                onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) },
+                onSignIn = {
+                    sheets.showLibraryImportSheet(
+                        AccountService.APPLE_MUSIC,
+                        onClosed = { viewModel.retryCategories() },
+                    )
+                },
             )
         } else {
             Box(
@@ -532,6 +564,7 @@ fun AppleSearchScreen(
                                         isActive = mediaMetadata?.id == "AM_${item.id}",
                                         owned = item.kind == AppleSearchItem.Kind.Song && item.id in results.owned,
                                         onClick = { openApple(item) },
+                                        onMenu = menuFor(item),
                                     )
                                 }
                             } else {
@@ -555,6 +588,7 @@ fun AppleSearchScreen(
                                                     owned = item.kind == AppleSearchItem.Kind.Song && item.id in results.owned,
                                                     onClick = { openApple(item) },
                                                     horizontalPadding = 8.dp,
+                                                    onMenu = menuFor(item),
                                                 )
                                             }
                                         }
@@ -684,6 +718,13 @@ fun AppleSearchScreen(
                 title = item.title,
                 artist = item.subtitle.orEmpty(),
                 onDismiss = { pickVideoFor = null },
+                // the pick is the answer: play it now instead of asking for a second tap
+                onPicked = { youtubeId ->
+                    pickVideoFor = null
+                    coroutineScope.launch {
+                        com.mochyy.mochymusic.ui.player.playYouTubeVideo(playerConnection, youtubeId)
+                    }
+                },
             )
         }
     }
@@ -758,17 +799,34 @@ private fun AppleResultRow(
     owned: Boolean,
     onClick: () -> Unit,
     horizontalPadding: Dp = SearchHorizontalPadding,
+    /** the dots, and the long press that opens the same sheet: only a song has a song menu */
+    onMenu: (() -> Unit)? = null,
 ) {
-    SearchResultRow(
-        title = item.title,
-        subtitle = rowSubtitle(item),
-        artworkUrl = item.artworkUrl,
-        onClick = onClick,
-        isActive = isActive,
-        circle = item.kind == AppleSearchItem.Kind.Artist,
-        inLibrary = owned,
-        horizontalPadding = horizontalPadding,
-    )
+    val row: @Composable () -> Unit = {
+        SearchResultRow(
+            title = item.title,
+            subtitle = rowSubtitle(item),
+            artworkUrl = item.artworkUrl,
+            onClick = onClick,
+            isActive = isActive,
+            circle = item.kind == AppleSearchItem.Kind.Artist,
+            inLibrary = owned,
+            horizontalPadding = horizontalPadding,
+            onLongClick = onMenu,
+            onMenu = onMenu,
+        )
+    }
+    // a catalogue song swipes like any other row: into the library or back out, and into the queue.
+    // The library action is Apple's own write for an `AM_` id, so a song that is not in the library
+    // yet is added there, not just marked here.
+    if (item.kind == AppleSearchItem.Kind.Song) {
+        SongSwipeBox(
+            library = { librarySwipeAction(item.asSong().song) },
+            queue = { queueSwipeAction { item.asMediaItem() } },
+        ) { row() }
+    } else {
+        row()
+    }
 }
 
 @Composable

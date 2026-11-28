@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.playlist
 
+import com.mochyy.mochymusic.constants.SongSortOptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -95,6 +96,10 @@ fun CachePlaylistScreen(
     val sortedSongs = remember(cachedSongs, sortType, sortDescending, hideExplicit) {
         val visible = if (hideExplicit) cachedSongs.filter { !it.song.explicit } else cachedSongs
         val sorted = when (sortType) {
+            // Apple's order first, and a row with no Apple date goes last whatever the direction
+            SongSortType.APPLE_ORDER -> visible.sortedWith(
+                compareBy(nullsLast()) { it.song.appleOrder },
+            )
             SongSortType.CREATE_DATE -> visible.sortedBy { it.song.dateDownload ?: LocalDateTime.MIN }
             SongSortType.NAME -> visible.sortedBy { it.song.title }
             SongSortType.ARTIST -> visible.sortedBy { song -> song.artists.joinToString(separator = "") { it.name } }
@@ -171,11 +176,12 @@ fun CachePlaylistScreen(
             PlaylistSortControl(
                 current = sortType,
                 descending = sortDescending,
-                options = SongSortType.entries,
+                options = SongSortOptions,
                 label = { type ->
                     stringResource(
                         when (type) {
-                            SongSortType.CREATE_DATE -> R.string.sort_by_create_date
+                            SongSortType.APPLE_ORDER -> R.string.sort_by_apple_order
+                                            SongSortType.CREATE_DATE -> R.string.sort_by_create_date
                             SongSortType.NAME -> R.string.sort_by_name
                             SongSortType.ARTIST -> R.string.sort_by_artist
                             SongSortType.PLAY_TIME -> R.string.sort_by_play_time

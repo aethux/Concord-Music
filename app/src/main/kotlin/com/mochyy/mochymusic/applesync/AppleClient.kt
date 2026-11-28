@@ -28,6 +28,18 @@ import kotlinx.serialization.json.booleanOrNull
  * [AccountHttp], which already waits out 429s, marks a 401 as "sign in again" and turns transport
  * failures into something a user can read.
  */
+/** Where a page read's seconds went: the request, or turning it into rows. Thread-safe on purpose. */
+class PageTiming {
+    val fetchMs = java.util.concurrent.atomic.AtomicLong()
+    val parseMs = java.util.concurrent.atomic.AtomicLong()
+    /** the favourites read: separate requests, and the one phase that hid inside the pull */
+    val ratingsMs = java.util.concurrent.atomic.AtomicLong()
+    /** writing the rows to the sidecar: the other half of the pull that is not the network */
+    val saveMs = java.util.concurrent.atomic.AtomicLong()
+    override fun toString() =
+        "fetch=${fetchMs.get()}ms, parse=${parseMs.get()}ms, ratings=${ratingsMs.get()}ms, save=${saveMs.get()}ms"
+}
+
 class AppleClient(
     private val tokens: AppleTokens.Pair,
     /**
@@ -134,25 +146,43 @@ class AppleClient(
     suspend fun librarySongs(
         maxPages: Int = 400,
         onPage: (Int) -> Unit = {},
+        onTotal: (Int) -> Unit = {},
+        timing: PageTiming? = null,
     ): List<RemoteSong> {
         // The first page carries `meta.total`, which is every offset the library has: the rest are
         // read at once instead of one `next` URL after another. Eight at a time; a 429 costs one
-        // `Retry-After` wait and the read carries on. Measured on 1488 songs: fifteen pages in a row
-        // took 26 s, four at a time 10 s, eight at a time most of that again.
-        // `include=albums,artists,catalog` plus the catalogue row's own artists: the library row's
-        // single artist is a grouping bucket, the catalogue twin carries the split artists
-        val query = "include=albums,artists,catalog&include[songs]=artists&limit=100"
-        val first = page("/v1/me/library/songs?$query") ?: return emptyList()
+        // `Retry-After` wait and the read carries on.
+        // Measured on this account, 2026-11-28, one page of 100 (the server's cap; limit=200 → 400):
+        // `include=albums,artists,catalog` 5.9–6.3 s, `include=albums,artists` 2.6 s, bare 1.6 s.
+        // The catalogue twin was the whole difference and everything the import stores — title, artist,
+        // album, duration, isrc, genreNames, artwork, playParams.catalogId — is on the library row
+        // itself. It is dropped: its only use was splitting a combined "A & B" artist into two, and a
+        // page that costs 3.7 s more for that is not worth fifteen of them.
+        // `include[songs]=artists` went with it: it configures the catalogue twin's relationships, so
+        // without `catalog` it asks for nothing and still costs payload on every row.
+        val query = "include=albums,artists&limit=100"
+        val fetchedAt = System.currentTimeMillis()
+        // Concord: `sort=-dateAdded` is what Apple's own app orders by, and what Cider sends. Without it
+                // the endpoint answers alphabetically and the attribute rarely comes back at all, so the
+                // order was alphabetical while the UI said "date added". Probed: no sort → After the
+                // Afterparty…; sort=-dateAdded → the song just added, first.
+                val first = page("/v1/me/library/songs?$query&sort=-dateAdded")
+                    ?: return emptyList()
+        timing?.fetchMs?.addAndGet(System.currentTimeMillis() - fetchedAt)
+        val parsedAt = System.currentTimeMillis()
         val songs = AppleLibrary.songs(first).toMutableList()
+        timing?.parseMs?.addAndGet(System.currentTimeMillis() - parsedAt)
         onPage(songs.size)
 
         val total = first["meta"].obj()?.long("total")?.toInt() ?: return songs
+        // the page needs a total to draw a rising count against, and only this response carries it
+        onTotal(total)
         if (total <= songs.size) return songs
 
-        val gate = Semaphore(4)
+        val gate = Semaphore(ParallelPages)
         // each page is parsed inside its own read and only the songs are kept: the JSON tree of a
-        // page with `include=catalog` is far larger than its rows, and holding fourteen of them at
-        // once is what ran this phone's 256 MB debug heap out of memory
+        // page is far larger than its rows, and holding fourteen of them at once is what ran this
+        // phone's 256 MB debug heap out of memory. Dropping `include=catalog` also cut the tree.
         val rest = coroutineScope {
             (songs.size until total step 100)
                 .take((maxPages - 1).coerceAtLeast(0))
@@ -160,7 +190,7 @@ class AppleClient(
                     async(Dispatchers.IO) {
                         gate.withPermit {
                             runCatching {
-                                page("/v1/me/library/songs?$query&offset=$offset")?.let(AppleLibrary::songs)
+                                page("/v1/me/library/songs?$query&sort=-dateAdded&offset=$offset")?.let(AppleLibrary::songs)
                             }.getOrNull()
                         }
                     }
@@ -345,9 +375,10 @@ class AppleClient(
     suspend fun ratings(catalogIds: List<String>): Map<String, Long> {
         if (catalogIds.isEmpty()) return emptyMap()
         // Cider reads its favourites in more than one request at a time; one after another here put
-        // fifteen round trips in a row in front of the pull-to-refresh. Six at once, still under the
-        // rate limit that costs a `Retry-After` wait.
-        val gate = Semaphore(6)
+        // fifteen round trips in a row in front of the pull-to-refresh. Fifteen at once: each request
+        // carries a hundred ids, so this is latency again, and 15 × ~1.5 s in three waves was most of
+        // the pull's 6.5 s (measured: fetch 1.9 s, parse 11 ms, the rest this read).
+        val gate = Semaphore(15)
         val pages = kotlinx.coroutines.coroutineScope {
             catalogIds.chunked(100)
                 .map { chunk ->
@@ -1069,6 +1100,37 @@ class AppleClient(
             // reported per page, not per call: a fifteen-page read that only speaks at the end is a
             // counter stuck on zero for half a minute
             onPage(out.size)
+            // Concord: the rest of the pages go out together. A page of Apple's costs ~1.8 s whatever
+            // it holds — that is round-trip latency — so seven artist pages read one after another is
+            // seven round trips for one page's worth of waiting. `meta.total` says how many there are;
+            // a response that carries no total keeps the old `next` walk below.
+            val total = page["meta"].obj()?.long("total")?.toInt() ?: 0
+            if (pages == 1 && total > out.size && maxPages > 1) {
+                val size = out.size.coerceAtLeast(1)
+                val path = first.substringBefore("?")
+                val gate = Semaphore(ParallelPages)
+                val rest = coroutineScope {
+                    (size until total step size)
+                        .take(maxPages - 1)
+                        .map { offset ->
+                            async(Dispatchers.IO) {
+                                gate.withPermit {
+                                    val params = listOf(keep, "offset=$offset")
+                                        .filter { it.isNotBlank() }
+                                        .joinToString("&")
+                                    runCatching { page(Host + "$path?$params") }.getOrNull()
+                                }
+                            }
+                        }
+                        .awaitAll()
+                }
+                for (page in rest) {
+                    if (page == null) continue
+                    out += parse(page)
+                    onPage(out.size)
+                }
+                break
+            }
             val next = AppleLibrary.nextPage(page) ?: break
             url = Host + withKeptParams(next, kept)
         }
@@ -1094,6 +1156,8 @@ class AppleClient(
     internal companion object {
         const val Host = "https://amp-api.music.apple.com"
 
+        /** How many pages of one list are in flight together: a page costs latency, not bandwidth. */
+        const val ParallelPages = 16
         /** playback's own host, not amp-api: the call every Apple player makes for a stream */
         const val WebPlaybackUrl = "https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback"
 

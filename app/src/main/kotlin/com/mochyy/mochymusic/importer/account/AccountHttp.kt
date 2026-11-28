@@ -23,6 +23,20 @@ internal object AccountHttp {
 
     private val client by lazy {
         HttpClient(OkHttp) {
+            // OkHttp's default is five requests per host: 15 library pages then run in three waves,
+            // which is most of a refresh's seconds. Apple's own client caps at six; the sync's own
+            // gates (8 for song pages, 6 for playlists) are what decide the real number, so the
+            // dispatcher is raised above them and left to do as it is told.
+            engine {
+                config {
+                    dispatcher(
+                        okhttp3.Dispatcher().apply {
+                            maxRequests = 64
+                            maxRequestsPerHost = 20
+                        },
+                    )
+                }
+            }
             install(HttpTimeout) {
                 connectTimeoutMillis = 15_000
                 requestTimeoutMillis = 30_000

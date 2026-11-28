@@ -190,8 +190,9 @@ internal fun LibraryArtistsPage(navController: NavController) {
         searchPlaceholder = stringResource(R.string.lib_artists_search),
         onOpen = { artist, _ ->
             // an Apple artist opens Apple's page; Mochy's artist screen asks YouTube and cannot
-            // answer a catalogue (or library artist) id
-            val apple = !artist.artist.isYouTubeArtist && !artist.artist.isLocal
+            // answer a catalogue (or library artist) id. Decided by the id, as on the Artists tab:
+            // the old test also sent merge orphans to the Apple page.
+            val apple = artist.id.startsWith("r.")
             navController.navigate(if (apple) "apple_artist/${artist.id}" else "artist/${artist.id}")
         },
         onMenu = { artist ->

@@ -24,6 +24,7 @@ class AppleLibraryPull(
      * the way Cider's library refresh leaves the playlist pages to their own cache.
      */
     private val light: Boolean = false,
+    private val timing: PageTiming? = null,
 ) {
 
     data class Result(
@@ -32,6 +33,8 @@ class AppleLibraryPull(
         val remote: List<RemoteSong>,
         /** catalogue id -> Apple's rating, read here so the import does not read it again */
         val rated: Map<String, Long> = emptyMap(),
+        /** the playlist list this pull already read, so the playlist import does not ask again */
+        val remotePlaylists: List<RemotePlaylist> = emptyList(),
     )
 
     suspend fun run(): Result {
@@ -40,9 +43,12 @@ class AppleLibraryPull(
             val pair = tokens.read() ?: throw AppleSyncException("Sign in to Apple Music first.")
             val client = AppleClient(pair)
 
-            val songs = client.librarySongs { read ->
-                AppleSyncStatus.update(phase = "Reading your library…", songs = read, totalSongs = 0)
-            }
+            var songs = client.librarySongs(
+                onPage = { read -> AppleSyncStatus.update(phase = "Reading your library…", songs = read) },
+                // the total comes from the first page's meta: without it the page can only spin
+                onTotal = { total -> AppleSyncStatus.update(phase = "Reading your library…", totalSongs = total) },
+                timing = timing,
+            )
             // diagnostic: how many rows actually carried Apple's artist relationship this read
             timber.log.Timber.d(
                 "ApplePull: %d songs, %d with artists, %d with more than one",
@@ -50,11 +56,17 @@ class AppleLibraryPull(
                 songs.count { it.artists.isNotEmpty() },
                 songs.count { it.artists.size > 1 },
             )
+            // Concord: number the songs in the order Apple returned them — that is Apple's own
+            // library order (newest added first), and the only ordering the endpoint will give us.
+            val ordered = songs.mapIndexed { index, song -> song.copy(appleOrder = index) }
+            songs = ordered
             AppleSyncStatus.update(phase = "Reading your favourites…", songs = songs.size, totalSongs = songs.size)
 
             // favourites are a rating, and they come in one call per hundred songs
+            val ratedAt = System.currentTimeMillis()
             val rated = runCatching { client.ratings(songs.mapNotNull { it.catalogId }) }
                 .getOrDefault(emptyMap())
+            timing?.ratingsMs?.addAndGet(System.currentTimeMillis() - ratedAt)
 
             val now = System.currentTimeMillis()
             val rows = songs.mapNotNull { song ->
@@ -81,9 +93,12 @@ class AppleLibraryPull(
                 songs = rows.size,
                 totalSongs = songs.size,
             )
+            val saveAt = System.currentTimeMillis()
             dao.replaceLibrarySongs(rows)
+            timing?.saveMs?.addAndGet(System.currentTimeMillis() - saveAt)
 
             AppleSyncStatus.update(phase = "Reading your playlists…", songs = rows.size, totalSongs = rows.size)
+            var remotePlaylists: List<RemotePlaylist> = emptyList()
             val playlists = if (light) {
                 emptyList()
             } else {
@@ -94,7 +109,7 @@ class AppleLibraryPull(
                         playlists = read,
                         totalSongs = rows.size,
                     )
-                }
+                }.also { remotePlaylists = it }
             }
             AppleSyncStatus.update(
                 phase = "Saving ${playlists.size} playlists…",
@@ -120,7 +135,13 @@ class AppleLibraryPull(
             AppleSyncStatus.setSynced(dao.syncedSongIds().toSet())
             // the songs go back to the caller: the import needs the same list, and reading it twice
             // is what looked like a sync that finished and then started over
-            return Result(songs = rows.size, playlists = playlists.size, remote = songs, rated = rated)
+            return Result(
+                songs = rows.size,
+                playlists = playlists.size,
+                remote = ordered,
+                rated = rated,
+                remotePlaylists = remotePlaylists,
+            )
         } catch (e: Exception) {
             AppleSyncStatus.fail(e.message ?: "Couldn't reach Apple Music")
             throw e

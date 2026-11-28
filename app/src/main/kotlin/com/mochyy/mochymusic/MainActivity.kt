@@ -426,6 +426,12 @@ class MainActivity : ComponentActivity() {
         if (!autoSyncChecked) {
             autoSyncChecked = true
             com.mochyy.mochymusic.applesync.AppleAutoSync.maybeStart(this)
+            // the background interval survives a reboot only if it is re-registered; an install that
+            // never opened the picker still gets its default, so the schedule exists from launch one
+            lifecycleScope.launch(Dispatchers.IO) {
+                val minutes = com.mochyy.mochymusic.applesync.AppleRefreshSchedule.readMinutes(this@MainActivity)
+                com.mochyy.mochymusic.applesync.AppleRefreshSchedule.apply(this@MainActivity, minutes)
+            }
         }
     }
 
@@ -980,6 +986,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 forceShowSetup = false
+                                // Concord: onboarding ends in the Library. The sign-in that opened it
+                                // has already started the first sync, so the page fills as it runs.
+                                navController.navigateToTab(Screens.Library.route)
                             }
                         ) {
                             Scaffold(

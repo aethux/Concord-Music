@@ -138,7 +138,14 @@ class HomeRecommender(
             System.currentTimeMillis() - 86400000L * 30,
             limit = 14,
         ).first()
-            .filter { it.artist.isYouTubeArtist && it.artist.name.lowercase() !in avoidArtists }
+            // Concord: Apple artists count as seeds too. The library is Apple's here, so a
+            // YouTube-only filter left this list empty and both "Because you like" and "More like
+            // <artist>" never drew. An `r.…` id is Apple's own artist; the YouTube-shaped lookups
+            // below still skip them, which is why the Apple row is built separately.
+            .filter {
+                (it.artist.isYouTubeArtist || it.artist.id.startsWith("r.")) &&
+                    it.artist.name.lowercase() !in avoidArtists
+            }
             .sortedByDescending { it.timeListened ?: 0 }
             .ifEmpty {
                 // nothing played yet: the artists picked during onboarding (saved to the library)

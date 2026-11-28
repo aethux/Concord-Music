@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.R
@@ -54,9 +56,15 @@ fun AppleReplayScreen(
     val failed by viewModel.failed.collectAsState()
     val signedOut by viewModel.signedOut.collectAsState()
 
+    // Concord: this gate answers once, at the viewmodel's start; ask again on return and again
+    // after the sign-in sheet closes, so a sign-in made while the app runs is seen (see HomeScreen)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (signedOut) viewModel.retry() }
+
     val sheets = LocalZoomOutOverlayState.current
     if (signedOut) {
-        AppleSignInPrompt(onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) })
+        AppleSignInPrompt(onSignIn = {
+            sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC, onClosed = { viewModel.retry() })
+        })
         return
     }
 

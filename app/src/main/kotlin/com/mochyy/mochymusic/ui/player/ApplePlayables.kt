@@ -21,24 +21,27 @@ import com.mochyy.mochymusic.songedit.SongEdits
 import com.mochyy.mochymusic.ui.component.TopToaster
 
 /** A catalogue row as a playable item: `AM_<catalogueId>` is what the Apple module resolves. */
-internal fun AppleSearchItem.asMediaItem(): MediaItem {
-    val song = Song(
-        song = SongEntity(
-            id = "AM_$id",
-            title = title,
-            duration = ((durationMs ?: 0L) / 1000L).toInt(),
-            thumbnailUrl = AppleCovers.sized(artworkUrl),
-            source = SongSource.Apple,
+internal fun AppleSearchItem.asMediaItem(): MediaItem = asSong().toMediaItem()
+
+/**
+ * The same catalogue row as a `Song`, for the places that want one — the song menu reads a row, not
+ * a `MediaItem`. Nothing is written: the id only reaches the database when a write mirrors it.
+ */
+internal fun AppleSearchItem.asSong(): Song = Song(
+    song = SongEntity(
+        id = "AM_$id",
+        title = title,
+        duration = ((durationMs ?: 0L) / 1000L).toInt(),
+        thumbnailUrl = AppleCovers.sized(artworkUrl),
+        source = SongSource.Apple,
+    ),
+    artists = listOf(
+        ArtistEntity(
+            id = ArtistEntity.generateArtistId(),
+            name = subtitle?.takeIf { it.isNotBlank() } ?: "Unknown artist",
         ),
-        artists = listOf(
-            ArtistEntity(
-                id = ArtistEntity.generateArtistId(),
-                name = subtitle?.takeIf { it.isNotBlank() } ?: "Unknown artist",
-            ),
-        ),
-    )
-    return song.toMediaItem()
-}
+    ),
+)
 
 /**
  * Plays one Apple music video, through the YouTube twin that stands in for it.

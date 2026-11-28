@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.player.menu
 
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -492,7 +493,7 @@ fun PlayerActionMenu(
                     },
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                val inLibrary = librarySong?.song?.inLibrary != null
+                val inLibrary = librarySong?.song?.isInLibrary() == true
                 MenuRow(
                     icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,
                     title = if (inLibrary) stringResource(R.string.remove_from_library) else stringResource(R.string.add_to_library),

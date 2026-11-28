@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.library
 
+import com.mochyy.mochymusic.constants.SongSortOptions
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -120,7 +121,13 @@ fun LibrarySongsScreen(
     val currentQueue by playerConnection.queueTitle.collectAsState()
 
     var query by remember { mutableStateOf(TextFieldValue()) }
-    val (sortType, onSortTypeChange) = rememberEnumPreference(LibrarySongsSortTypeKey, SongSortType.CREATE_DATE)
+    // Concord: "date added" is the default, and it is read from Apple's own order
+    val (storedSort, setSort) = rememberEnumPreference(LibrarySongsSortTypeKey, SongSortType.CREATE_DATE)
+    // an install that had picked "apple's order" before the two were merged reads as date added
+    val sortType = if (storedSort == SongSortType.APPLE_ORDER) SongSortType.CREATE_DATE else storedSort
+    val onSortTypeChange: (SongSortType) -> Unit = { type ->
+        setSort(if (type == SongSortType.APPLE_ORDER) SongSortType.CREATE_DATE else type)
+    }
     val (sortDescending, onSortDescendingChange) = rememberPreference(LibrarySongsSortDescendingKey, true)
     // sorting thousands of titles waits off the main thread, so the page opens straight away
     val layout by produceState<SongLayout?>(null, songs, query.text, sortType, sortDescending) {
@@ -171,7 +178,7 @@ fun LibrarySongsScreen(
             PlaylistSortControl(
                 current = sortType,
                 descending = sortDescending,
-                options = SongSortType.entries,
+                options = SongSortOptions,
                 label = { songSortLabel(it) },
                 onSelect = { type ->
                     onSortTypeChange(type)
@@ -228,11 +235,12 @@ fun LibrarySongsScreen(
 
 // what a date or a play count reads as: newest and busiest first. A name or an artist reads A to Z.
 private fun SongSortType.readsNewestFirst(): Boolean =
-    this == SongSortType.CREATE_DATE || this == SongSortType.PLAY_TIME
+    this == SongSortType.CREATE_DATE || this == SongSortType.PLAY_TIME || this == SongSortType.APPLE_ORDER
 
 @Composable
 private fun songSortLabel(type: SongSortType): String = stringResource(
     when (type) {
+        SongSortType.APPLE_ORDER -> R.string.sort_by_apple_order
         SongSortType.CREATE_DATE -> R.string.sort_by_create_date
         SongSortType.NAME -> R.string.sort_by_name
         SongSortType.ARTIST -> R.string.sort_by_artist

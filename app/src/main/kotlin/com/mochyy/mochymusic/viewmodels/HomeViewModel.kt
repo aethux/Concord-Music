@@ -225,20 +225,27 @@ class HomeViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    // youtube's own speed dial shelf, pulled out of the feed so it can live behind the hero
-    private val youTubeSpeedDial = homePage
-        .map { page -> page?.sections?.firstOrNull { it.isSpeedDial }?.items.orEmpty() }
-        .distinctUntilChanged()
+    // Concord: Mochy filled the middle of this row from YouTube's own speed-dial shelf. There is no
+    // YouTube feed here — the library is Apple's — so that term was always empty and the row drew
+    // short. It is gone rather than replaced with a second source: your pins come first, then what
+    // was played from this library (keep listening) and the quick picks built from it, which is the
+    // same "pins, then played" shape Mochy has, minus the shelf this app cannot fill.
+    private val shelfSpeedDial: kotlinx.coroutines.flow.Flow<List<YTItem>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
 
     // your pins first, then youtube's speed dial; only a short one gets topped up from what you play
     val speedDialItems: StateFlow<List<YTItem>> =
         combine(
             pinnedItems,
-            youTubeSpeedDial,
+            accountPlaylists,
             keepListening,
             quickPicks
-        ) { pinned, fromYouTube, keepListening, quick ->
-            val filled = (pinned + fromYouTube).distinctBy { it.id }.toMutableList()
+        ) { pinned, playlists, keepListening, quick ->
+            // Concord: your pins first, then your playlists — yours are Apple's, and they are what
+            // this row was empty of. Then the songs you play, then the quick picks, as Mochy has it.
+            val filled = (pinned + playlists.orEmpty().take(6))
+                .distinctBy { it.id }
+                .toMutableList()
             val targetSize = 27
 
             if (filled.size < targetSize) {
@@ -645,6 +652,7 @@ class HomeViewModel @Inject constructor(
                     recommender.moreLike(profile, artistSeeds, hideExplicit),
                 )
             }
+
             launchSafely {
                 val genres = recommender.genres(profile, hideExplicit)
                 publishCategories(HomeCategory.Kind.YourGenre, genres.filter { it.kind == HomeCategory.Kind.YourGenre })

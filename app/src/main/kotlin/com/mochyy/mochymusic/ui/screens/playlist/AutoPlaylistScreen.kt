@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.playlist
 
+import com.mochyy.mochymusic.constants.SongSortOptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -66,6 +67,10 @@ import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.applesync.AppleSyncStatus
+import kotlinx.coroutines.delay
+import com.mochyy.mochymusic.ui.screens.library.rememberLibraryRefresh
+import com.mochyy.mochymusic.applesync.AppleSyncService
 import com.mochyy.mochymusic.constants.LastPlayedLikedSongsTimeKey
 import com.mochyy.mochymusic.constants.LikedSongSortDescendingKey
 import com.mochyy.mochymusic.constants.LikedSongSortType
@@ -302,6 +307,12 @@ fun AutoPlaylistScreen(
     }
 
     val isLiked = viewModel.playlist == "liked"
+    // the library's own pull hook starts the light Apple sync; the indicator is driven by a plain
+    // state that polls the sync, because reading the status directly never recomposed and the
+    // spinner sat frozen mid-pull
+    val (_, likedRefresh) = rememberLibraryRefresh()
+    var likedBusy by remember { mutableStateOf(false) }
+    val likedScope = rememberCoroutineScope()
     // the Local and Cached pages' liked songs wear the same cover as Liked songs, the one their cards show
     val hasLikedCover = isLiked || viewModel.playlist == "local_liked" || viewModel.playlist == "cached_liked"
     val likedCoverColors = if (hasLikedCover) rememberLikedCoverColors() else null
@@ -321,8 +332,30 @@ fun AutoPlaylistScreen(
         modifier = if (canRefresh) {
             Modifier.pullToRefresh(
                 state = pullRefreshState,
-                isRefreshing = isRefreshing,
-                onRefresh = viewModel::refresh
+                // Concord: on Liked the wait is Apple's read, not ours — the local refresh is
+                // instant. `likedRefreshing` comes from the same hook the library pages use, so the
+                // indicator actually animates and stops when the sync does; reading the sync status
+                // directly here gave a value that never recomposed, and the spinner froze mid-pull.
+                isRefreshing = isRefreshing || (isLiked && likedBusy),
+                // Concord: Liked songs *are* Apple's favourites, so a pull here has to ask Apple —
+                // re-reading the local rows alone changes nothing. The light sync reads the library
+                // and its ratings and writes back only what moved.
+                onRefresh = {
+                    viewModel.refresh()
+                    if (isLiked && !likedBusy) {
+                        likedBusy = true
+                        likedRefresh()
+                        likedScope.launch {
+                            // wait for the service to pick it up, then for it to finish; capped so a
+                            // service that never reports still lets the indicator go
+                            var ticks = 0
+                            while (!AppleSyncStatus.progress.running && ticks++ < 20) delay(150)
+                            while (AppleSyncStatus.progress.running && ticks++ < 400) delay(150)
+                            delay(400)
+                            likedBusy = false
+                        }
+                    }
+                }
             )
         } else Modifier,
         onMoreClick = {
@@ -403,7 +436,10 @@ fun AutoPlaylistScreen(
             )
             if (canRefresh) {
                 Indicator(
-                    isRefreshing = isRefreshing,
+                    // Concord: the scaffold draws the app's own ring, and that ring is the one that
+                    // animates. On Liked the wait is Apple's read, so the ring follows it — the M3
+                    // pull arrow beside it is a static glyph and reads as a frozen spinner.
+                    isRefreshing = isRefreshing || (isLiked && likedBusy),
                     state = pullRefreshState,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -472,10 +508,11 @@ fun AutoPlaylistScreen(
                             PlaylistSortControl(
                                 current = sortType,
                                 descending = sortDescending,
-                                options = SongSortType.entries,
+                                options = SongSortOptions,
                                 label = { type ->
                                     stringResource(
                                         when (type) {
+                                            SongSortType.APPLE_ORDER -> R.string.sort_by_apple_order
                                             SongSortType.CREATE_DATE -> R.string.sort_by_create_date
                                             SongSortType.NAME -> R.string.sort_by_name
                                             SongSortType.ARTIST -> R.string.sort_by_artist

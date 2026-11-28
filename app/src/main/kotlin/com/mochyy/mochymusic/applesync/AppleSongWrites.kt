@@ -18,6 +18,7 @@ import com.mochyy.mochymusic.applesync.db.AppleSyncDao
 import com.mochyy.mochymusic.applesync.di.AppleSongWritesEntryPoint
 import com.mochyy.mochymusic.constants.AppleAddToLibraryOnFavoriteKey
 import com.mochyy.mochymusic.db.entities.SongEntity
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import com.mochyy.mochymusic.importer.account.AccountHttp
 import com.mochyy.mochymusic.importer.array
 import com.mochyy.mochymusic.importer.long
@@ -373,7 +374,13 @@ object AppleSongWrites {
      * answers — the mirror row's `inLibrary` and the sidecar's `libraryId` — so nothing is assumed.
      */
     private suspend fun alreadyInLibrary(song: SongEntity, dao: AppleSyncDao): Boolean =
-        song.inLibrary != null || dao.track(song.id)?.libraryId != null
+        // Concord: Apple's own answer, not our import stamp. A song that arrived with a playlist
+        // carries `inLibrary` from the import, so testing it made Add a no-op: the write was skipped
+        // as "already in the library" for songs that were never in it.
+        // the stamp only. The sidecar's libraryId is written by the library read and never cleared
+        // by a remove, so trusting it made Add a silent no-op for any song that had ever been in the
+        // library — no request, no audit row, nothing to see.
+        song.isInLibrary()
 
     /** The epoch never changes after it is taken, so reading it once per process is enough. */
     @Volatile

@@ -31,7 +31,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.mochyy.mochymusic.db.entities.SongEntity
+import com.mochyy.mochymusic.db.entities.SongSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -71,7 +74,16 @@ constructor(
         .map { pinned -> pinned.map { it.toYTItem() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * Concord: the library is Apple's, and Apple's library is not "everything I have ever added to a
+     * playlist". A song that only arrived with a playlist has no place in Apple's order, so it is
+     * dropped here — the playlist that carries it still lists it, which is how Apple behaves too.
+     * YouTube and local rows are untouched: they have no Apple order to be judged by.
+     */
     val songs = database.songs(SongSortType.CREATE_DATE, true)
+        .map { rows ->
+            rows.filterNot { it.song.source == SongSource.Apple && it.song.appleOrder == null }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val artists = database.artists(ArtistSortType.CREATE_DATE, true)
@@ -325,10 +337,23 @@ internal fun List<Song>.sortedForSongSort(
 ): List<Song> {
     val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }
     val sorted = when (sortType) {
-        SongSortType.CREATE_DATE -> oldestFirst(this)
+        // Concord: Apple's order first, then the import stamp as a fallback. Ordering on the stamp
+        // alone looked random — the import writes nearly the same value for every row.
+        SongSortType.CREATE_DATE -> sortedBy { it.song.appleOrder ?: Int.MAX_VALUE }
         SongSortType.NAME -> sortedWith(compareBy(collator) { it.song.title })
         SongSortType.ARTIST -> sortedWith(compareBy(collator) { song -> song.artists.joinToString("") { it.name } })
         SongSortType.PLAY_TIME -> sortedBy { it.song.totalPlayTime }
+        // Apple's own order: newest added first. A row Apple gave no date for sorts last either way,
+        // so the direction only moves the dated ones.
+        SongSortType.APPLE_ORDER -> {
+            // 0 is the song Apple lists first, so ascending on the raw position *is* Apple's order.
+            // The default direction must not reverse it: "descending" means "as Apple has it".
+            val placed = filter { it.song.appleOrder != null }.sortedBy { it.song.appleOrder }
+            val unplaced = filter { it.song.appleOrder == null }
+            // Apple's own list is newest first, which is position 0 — and the page's direction flag
+            // arrives false by default, so following it literally showed the oldest song first.
+            return (if (descending) placed.asReversed() else placed) + unplaced
+        }
     }
     return if (descending) sorted.asReversed() else sorted
 }

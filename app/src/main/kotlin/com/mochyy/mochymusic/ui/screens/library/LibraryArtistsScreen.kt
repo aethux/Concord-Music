@@ -63,8 +63,11 @@ fun LibraryArtistsScreen(
         roundThumbnails = true,
         onClick = { artist ->
             // an Apple artist has an Apple page; Mochy's artist screen asks YouTube and cannot
-            // answer a catalogue id, so the two kinds open different pages
-            val apple = !artist.artist.isYouTubeArtist && !artist.artist.isLocal
+            // answer a catalogue id, so the two kinds open different pages.
+            // Concord: decided by the id itself. Apple mints `r.…` and nothing else does; the old
+            // test (`not YouTube, not local`) also sent orphan rows left behind by a merge to the
+            // Apple page, which is how an artist opened somebody else's.
+            val apple = artist.id.startsWith("r.")
             navController.navigate(if (apple) "apple_artist/${artist.id}" else "artist/${artist.id}")
         },
         onLongClick = { artist ->

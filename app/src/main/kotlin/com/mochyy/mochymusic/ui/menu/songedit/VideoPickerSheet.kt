@@ -86,7 +86,17 @@ private class VideoPickState(query: String, val startChoice: VideoChoice) {
 
 // "select video" from the mock: pick the right youtube video for a song, or none, for its cover video and the video mode; opens over whatever asked for it
 @Composable
-fun VideoPickerSheet(songId: String, title: String, artist: String, onDismiss: () -> Unit) {
+fun VideoPickerSheet(
+    songId: String,
+    title: String,
+    artist: String,
+    onDismiss: () -> Unit,
+    /**
+     * Concord: the twin a person just picked, so "See video" can start it there and then. Without
+     * this the pick was only saved, the sheet closed, and the video needed a second tap to play.
+     */
+    onPicked: (String) -> Unit = {},
+) {
     val menuState = LocalMenuState.current
     val database = LocalDatabase.current
     val currentOnDismiss by rememberUpdatedState(onDismiss)
@@ -116,12 +126,14 @@ fun VideoPickerSheet(songId: String, title: String, artist: String, onDismiss: (
                         state.busy = true
                         handle[0]?.setLocked(true)
                         scope.launch {
+                            val picked = (choice as? VideoChoice.Picked)?.videoId
                             SongEditSaver.setVideo(
                                 database = database,
                                 songId = songId,
-                                videoId = (choice as? VideoChoice.Picked)?.videoId,
+                                videoId = picked,
                                 noVideo = choice == VideoChoice.None,
                             )
+                            if (picked != null) onPicked(picked)
                             handle[0]?.setLocked(false)
                             handle[0]?.dismiss()
                         }

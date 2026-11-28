@@ -95,6 +95,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -135,6 +136,10 @@ private const val SwipeResistance = 0.35f
 
 // library and playlist writes outlive the row: the pill that started them is gone a moment later
 private val SwipeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/** Concord: a scope that outlives a menu. A library write launched from a sheet's own scope is
+ *  cancelled as the sheet closes, which is how adds silently failed. */
+internal val AppleWriteScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 // the pill lives in the gap the swipe opens: this far in from the screen edge, this far from the row
 internal val PillEdgeInset = 10.dp
@@ -564,7 +569,19 @@ fun detailsSwipeAction(mediaItem: (() -> MediaItem)?): SwipeAction {
 fun librarySwipeAction(song: SongEntity): SwipeAction {
     val context = LocalContext.current
     val database = LocalDatabase.current
-    val inLibrary = song.inLibrary != null
+    // Concord: for an Apple row "in the library" is Apple's own order, not the stamp we wrote on
+    // import. Read the real row first: a search result hands us an entity built from the API
+    // (`item.asSong()`), whose appleOrder is null even when the song is in the library — that is
+    // why swiping a library song in search still offered Add.
+    val stored by remember(song.id) {
+        database.song(song.id).map { it?.song }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+    val real = stored ?: song
+    val inLibrary = if (real.source == com.mochyy.mochymusic.db.entities.SongSource.Apple) {
+        real.appleOrder != null
+    } else {
+        real.inLibrary != null
+    }
     return SwipeAction(
         icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,
         color = SwipeSaveColor,
@@ -623,15 +640,30 @@ fun librarySwipeAction(song: SongItem): SwipeAction {
     val context = LocalContext.current
     val database = LocalDatabase.current
     val inLibrary by remember(song.id) {
-        database.song(song.id).map { it?.song?.inLibrary != null }.distinctUntilChanged()
+        database.song(song.id).map { row ->
+            val entity = row?.song
+            when {
+                entity == null -> false
+                entity.source == com.mochyy.mochymusic.db.entities.SongSource.Apple ->
+                    entity.appleOrder != null
+                else -> entity.inLibrary != null
+            }
+        }.distinctUntilChanged()
     }.collectAsState(initial = false)
     return SwipeAction(
         icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,
         color = SwipeSaveColor,
         label = stringResource(if (inLibrary) R.string.remove_from_library else R.string.add_to_library),
     ) {
-        // mirrors the YouTube song menu
+        // mirrors the YouTube song menu, except an Apple row belongs to Apple
         val adding = !inLibrary
+        if (song.id.startsWith("AM_")) {
+            SwipeScope.launch {
+                val entity = database.song(song.id).first()?.song
+                if (entity != null) AppleSongWrites.setLibrary(context, entity, add = adding)
+            }
+            return@SwipeAction
+        }
         SwipeScope.launch { YouTube.toggleSongLibrary(song.id, adding) }
         if (adding) {
             database.transaction {

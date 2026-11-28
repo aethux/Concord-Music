@@ -114,7 +114,11 @@ fun SectionDetailScreen(
         allTimeHits, liveShows, musicVideos,
     ) {
         when (sectionId) {
-            "speed_dial" -> speedDialItems.filterIsInstance<SongItem>()
+            // Concord: the dial holds your pins, your playlists and the songs you play — filtering
+            // to songs alone threw away half of it, which is why the row looked empty of playlists
+            "speed_dial" -> speedDialItems.filter {
+                it is SongItem || it is com.music.innertube.models.PlaylistItem
+            }
             "quick_picks" -> quickPicks?.filterIsInstance<Song>() ?: emptyList()
             "forgotten_favorites" -> forgottenFavorites ?: emptyList()
             "history" -> keepListening?.filterIsInstance<Song>() ?: emptyList()

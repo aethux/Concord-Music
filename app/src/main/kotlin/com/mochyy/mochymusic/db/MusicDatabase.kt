@@ -142,7 +142,7 @@ class MusicDatabase(
 }
 
 // bump this with every schema change and add its migration to AllMigrations, the import checks old exports against it too
-const val MusicDatabaseVersion = 46
+const val MusicDatabaseVersion = 47
 
 @Database(
     entities = [
@@ -240,7 +240,17 @@ val AllMigrations: Array<Migration>
         MIGRATION_43_44,
         MIGRATION_44_45,
         MIGRATION_45_46,
+        MIGRATION_46_47,
     )
+
+/** Apple's `dateAdded` on a song: nullable, so every existing row stays valid and is backfilled by
+ *  the next Apple sync rather than by this migration. */
+val MIGRATION_46_47 =
+    object : Migration(46, 47) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE song ADD COLUMN appleAddedAt INTEGER")
+        }
+    }
 
 val MIGRATION_1_2 =
     object : Migration(1, 2) {

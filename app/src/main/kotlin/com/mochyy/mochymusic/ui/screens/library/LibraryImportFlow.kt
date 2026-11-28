@@ -90,10 +90,14 @@ private val SheetHandleRow = 32.dp
  * [startWith] opens straight on that service's sign-in instead of the provider list — the signed-out
  * Home, artist and playlist pages know the account they need is Apple's.
  */
-fun PopupSheetState.showLibraryImportSheet(startWith: AccountService? = null) {
+fun PopupSheetState.showLibraryImportSheet(startWith: AccountService? = null, onClosed: (() -> Unit)? = null) {
     var sheet: PopupSheetHandle? = null
     sheet = showWithHandle(fullBleed = true, surface = Onb.Page) {
         LibraryImportFlow(startWith = startWith, onClose = { sheet?.dismiss() })
+        // Concord: a page that drew its sign-in prompt opened this sheet. Whichever way the sheet
+        // goes away, that page asks about the session again instead of keeping its first answer —
+        // the answer it took before the sign-in happened.
+        DisposableEffect(Unit) { onDispose { onClosed?.invoke() } }
     }
 }
 

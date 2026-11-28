@@ -45,6 +45,7 @@ import com.mochyy.mochymusic.LocalSyncUtils
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.db.entities.PlaylistSongMap
 import com.mochyy.mochymusic.db.entities.Song
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.models.toMediaMetadata
 import com.mochyy.mochymusic.playback.ExoDownloadService
@@ -76,7 +77,7 @@ fun SelectionSongMenu(
     val allInLibrary by remember {
         mutableStateOf(
             songSelection.all {
-                it.song.inLibrary != null
+                it.song.isInLibrary()
             },
         )
     }

@@ -11,6 +11,15 @@ package com.mochyy.mochymusic.applesync
 data class RemoteSong(
     val libraryId: String,
     val catalogId: String?,
+    /**
+     * Concord: where this song sits in Apple's own library order, newest first, 0-based.
+     *
+     * It is a position, not a date: the library endpoint sends no `dateAdded` on songs at all
+     * (probed — `library-songs` carries only albumName…trackNumber), but it does hand the songs
+     * back in Apple's order, which is the order the app shows. Recorded per pull, so it follows
+     * whatever Apple does rather than a guess of our own.
+     */
+    val appleOrder: Int? = null,
     val title: String,
     val artist: String,
     val album: String?,

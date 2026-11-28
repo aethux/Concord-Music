@@ -35,6 +35,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -52,6 +54,9 @@ import com.mochyy.mochymusic.ui.component.detail.PlaylistEndOfLine
 import com.mochyy.mochymusic.ui.component.detail.PlaylistHeader
 import com.mochyy.mochymusic.ui.component.detail.PlaylistTrackBones
 import com.mochyy.mochymusic.ui.component.detail.PlaylistTrackRow
+import com.mochyy.mochymusic.ui.component.queueSwipeAction
+import com.mochyy.mochymusic.ui.component.librarySwipeAction
+import com.mochyy.mochymusic.ui.component.SongSwipeBox
 import com.mochyy.mochymusic.ui.component.detail.AppleAddedByAvatar
 import com.mochyy.mochymusic.ui.component.detail.AppleCreatorsMenu
 import com.mochyy.mochymusic.ui.component.detail.appleProfileRoute
@@ -72,11 +77,17 @@ fun ApplePlaylistScreen(
     // whether the account follows this catalogue playlist; the header's save button
     val saved by viewModel.saved.collectAsState()
 
+    // Concord: this gate answers once, at the viewmodel's start; ask again on return and again
+    // after the sign-in sheet closes, so a sign-in made while the app runs is seen (see HomeScreen)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (signedOut) viewModel.retry() }
+
     // Concord: signing in is Mochy's own import sheet, opened on Apple's sign-in
     val sheets = LocalZoomOutOverlayState.current
 // Concord: no Apple session means the page cannot exist — the prompt is the whole screen
     if (signedOut) {
-        AppleSignInPrompt(onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) })
+        AppleSignInPrompt(onSignIn = {
+            sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC, onClosed = { viewModel.retry() })
+        })
         return
     }
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
@@ -168,6 +179,11 @@ fun ApplePlaylistScreen(
 
         itemsIndexed(items = current.songs, key = { _, song -> song.id }) { index, song ->
             val active = song.id == mediaMetadata?.id
+            // the same swipe as any song row: into the library or out of it, and into the queue
+            SongSwipeBox(
+                library = { librarySwipeAction(song.song) },
+                queue = { queueSwipeAction { song.toMediaItem() } },
+            ) {
             PlaylistTrackRow(
                 thumbnailUrl = song.song.thumbnailUrl,
                 title = song.song.title,
@@ -200,6 +216,7 @@ fun ApplePlaylistScreen(
                     }
                 },
             )
+            }
         }
 
         item(key = "end_of_line") {

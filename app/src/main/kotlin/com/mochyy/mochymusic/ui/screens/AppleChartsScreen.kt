@@ -23,6 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -58,6 +65,10 @@ fun AppleChartsScreen(
     navController: NavController,
     viewModel: AppleChartsViewModel = hiltViewModel(),
 ) {
+    // pull-to-refresh lives above the branch below, so both the list and the empty notice share it
+    val pullState = rememberPullToRefreshState()
+    var pulling by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current ?: return
     val genres by viewModel.genres.collectAsState()
     val page by viewModel.page.collectAsState()
@@ -65,9 +76,15 @@ fun AppleChartsScreen(
     val failed by viewModel.failed.collectAsState()
     val signedOut by viewModel.signedOut.collectAsState()
 
+    // Concord: this gate answers once, at the viewmodel's start; ask again on return and again
+    // after the sign-in sheet closes, so a sign-in made while the app runs is seen (see HomeScreen)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (signedOut) viewModel.retry() }
+
     val sheets = LocalZoomOutOverlayState.current
     if (signedOut) {
-        AppleSignInPrompt(onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) })
+        AppleSignInPrompt(onSignIn = {
+            sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC, onClosed = { viewModel.retry() })
+        })
         return
     }
 
@@ -115,7 +132,23 @@ fun AppleChartsScreen(
                 ShelfNotice(text = stringResource(R.string.apple_charts_empty))
             }
             else -> LazyColumn(
-                modifier = Modifier.weight(1f),
+                // Concord: pull to re-read this page — the same read the tab does on open, so a
+                // chart that moved in Apple Music can be fetched without leaving the screen
+                modifier = Modifier
+                    .weight(1f)
+                    .pullToRefresh(
+                        state = pullState,
+                        isRefreshing = pulling,
+                        onRefresh = {
+                            if (pulling) return@pullToRefresh
+                            pulling = true
+                            viewModel.retry()
+                            scope.launch {
+                                delay(900)
+                                pulling = false
+                            }
+                        },
+                    ),
                 contentPadding = PaddingValues(top = 10.dp, bottom = bottomInset + 24.dp),
             ) {
                 shown.groups.forEach { group ->

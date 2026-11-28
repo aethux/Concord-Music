@@ -146,6 +146,7 @@
     <string name="tempo_and_pitch">Tempo and Pitch</string>
 
     <!-- Sort menu -->
+    <string name="sort_by_apple_order">Apple\'s order</string>
     <string name="sort_by_create_date">Date added</string>
     <string name="sort_by_name">Name</string>
     <string name="sort_by_artist">Artist</string>
@@ -388,7 +389,7 @@
     <string name="import_sync_apple_writes_title">Change Apple Music</string>
     <string name="import_sync_apple_writes_desc">Off means nothing here ever changes your Apple library, playlists or ratings</string>
     <string name="import_sync_apple_on_open_title">Sync when I open Concord</string>
-    <string name="import_sync_apple_on_open_desc">Reads your Apple library on open when the last sync is more than six hours old</string>
+    <string name="import_sync_apple_on_open_desc">Reads your Apple library every time you open Concord</string>
     <string name="import_sync_apple_report_title">Send my plays to Apple Music</string>
     <string name="import_sync_apple_report_desc">Apple\'s Recently Played, Replay and recommendations see what plays here</string>
     <string name="import_sync_apple_private_title">Private listening</string>
@@ -402,6 +403,19 @@
     <string name="import_sync_apple_sign_out_confirm">Sign out of Apple Music? Nothing in your account is deleted; Concord just stops reading it until you connect again.</string>
 
     <string name="apple_playlist_not_editable">Apple won\'t let this app change that playlist</string>
+    <string name="apple_playlist_collaborative">Collaborative playlists can only be changed in the Apple Music app</string>
+    <string name="lib_sync_count">%1$d of %2$d songs…</string>
+    <string name="lib_sync_playlists">%1$d of %2$d playlists…</string>
+    <string name="import_sync_apple_refresh_title">Refresh in the background</string>
+    <string name="import_sync_apple_refresh_line">%1$s · last read %2$s</string>
+    <string name="import_sync_apple_refresh_line_never">%1$s · not read yet</string>
+    <string name="import_sync_apple_refresh_off">Off</string>
+    <string name="import_sync_apple_refresh_off_desc">Only when you open the app or pull to refresh</string>
+    <string name="import_sync_apple_refresh_15">Every 15 minutes</string>
+    <string name="import_sync_apple_refresh_60">Every hour</string>
+    <string name="import_sync_apple_refresh_6h">Every 6 hours</string>
+    <string name="import_sync_apple_refresh_24h">Every day</string>
+    <string name="import_sync_apple_refresh_note">Android decides when it runs: fifteen minutes is the shortest it allows, and a phone that is asleep runs it late. A background refresh only reads Apple, so it never changes anything in your library there.</string>
     <string name="apple_playlist_failed">Apple didn\'t take that playlist change</string>
     <string name="apple_playlist_unavailable">Apple didn\'t answer for that playlist</string>
     <string name="apple_write_too_soon">Apple takes ten changes a minute. Try again in a moment.</string>
@@ -575,4 +589,5 @@
     <string name="eight_d_preset_chill">Chill</string>
     <string name="eight_d_preset_balanced">Balanced</string>
     <string name="eight_d_preset_extreme">Extreme</string>
+    <string name="integration_apple_desc">Your account, library sync, matching and background refresh</string>
 </resources>

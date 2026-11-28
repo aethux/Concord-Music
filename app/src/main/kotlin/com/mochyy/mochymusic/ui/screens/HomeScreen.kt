@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +86,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -671,6 +675,11 @@ fun HomeScreen(
     appleHomeViewModel: AppleHomeViewModel = hiltViewModel(),
     radioViewModel: AppleRadioViewModel = hiltViewModel(),
 ) {
+    // Concord: pull to re-read Apple's home. The local rows follow the database; the shelves are
+    // Apple's. The gesture is caught on the wrapper that already surrounds the list, because on the
+    // LazyColumn itself the hero card swallowed the drag.
+    var pulling by remember { mutableStateOf(false) }
+    val pullScope = rememberCoroutineScope()
     val menuState = LocalMenuState.current
     val bottomSheetPageState = LocalBottomSheetPageState.current
     val playerBottomSheetState = com.mochyy.mochymusic.ui.component.LocalPlayerBottomSheetState.current
@@ -1455,9 +1464,40 @@ fun HomeScreen(
 
             val homeGlassState = remember { GlassState() }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
+            PullToRefreshBox(
+                isRefreshing = pulling,
+                onRefresh = {
+                    if (pulling) return@PullToRefreshBox
+                    pulling = true
+                    appleHomeViewModel.retry()
+                    pullScope.launch {
+                        delay(1200)
+                        pulling = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                // our own indicator: M3's is a static glyph in this version, so a pull looked frozen
+                indicator = {
+                    androidx.compose.foundation.layout.Box(
+                        // below the status bar and the top bar, not tucked under them
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                top = androidx.compose.foundation.layout.WindowInsets
+                                    .statusBars
+                                    .asPaddingValues()
+                                    .calculateTopPadding() + 52.dp,
+                            ),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        if (pulling) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    }
+                },
             ) {
                 val backgroundColor = Color.Black
                 CompositionLocalProvider(
@@ -1500,9 +1540,11 @@ fun HomeScreen(
                                 similarRecommendations = emptyList(),
                                 onRepeat = mostPlayedSongsForHome?.filter { it.song.source == "APPLE" },
                                 forgottenFavorites = forgottenFavorites?.filter { it.song.source == "APPLE" },
-                                // the speed dial is wanted back; its covers come from Apple artwork
-                                // and the sheet behind it is still Mochy's, to be fed later
+                                // the speed dial is wanted back; its covers come from Apple artwork.
+                                // Concord: the card was dead because this callback was never passed —
+                                // HeroCarousel defaults it to {}, so a tap did nothing at all.
                                 speedDialCovers = speedDialAppleCovers,
+                                onSummonSpeedDial = openSpeedDial,
                                 modifier = Modifier.launchRise(order = 1),
                             )
                                 Box(

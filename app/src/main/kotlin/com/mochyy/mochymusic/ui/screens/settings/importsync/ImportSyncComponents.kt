@@ -81,6 +81,45 @@ fun ImportInfoCard(
     }
 }
 
+/**
+ * Concord: a library refresh, in numbers — one small line under the pull-to-refresh spinner.
+ *
+ * Songs first, then playlists, because that is the order they are read in and the order a person
+ * waits for them. A phase with no counts yet (artists) says nothing: it is over in a moment and a
+ * line that changes four times reads as noise, not progress.
+ */
+@Composable
+fun AppleSyncCaption(progress: com.mochyy.mochymusic.applesync.AppleSyncStatus.Progress) {
+    val songs = progress.totalSongs > 0
+    val lists = progress.totalPlaylists > 0
+    if (!songs && !lists) return
+    val text = buildList {
+        if (songs) add(
+            stringResource(
+                R.string.lib_sync_count,
+                progress.songs.coerceAtMost(progress.totalSongs),
+                progress.totalSongs,
+            ),
+        )
+        if (lists) add(
+            stringResource(
+                R.string.lib_sync_playlists,
+                progress.playlists.coerceAtMost(progress.totalPlaylists),
+                progress.totalPlaylists,
+            ),
+        )
+    }.joinToString("  ·  ")
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 14.dp),
+    )
+}
+
 @Composable
 fun LinkInputDialog(
     source: LinkSource,

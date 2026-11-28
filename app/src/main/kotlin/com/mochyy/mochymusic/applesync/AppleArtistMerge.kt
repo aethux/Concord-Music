@@ -73,6 +73,10 @@ object AppleArtistMerge {
                 }
             }
         }.onFailure { timber.log.Timber.e(it, "merging duplicate artists stopped part way") }
+        // and whatever the merge left with nothing behind it goes too — those are the rows that draw
+        // with no picture and open an empty page
+        runCatching { database.deleteEmptyArtists() }
+            .onFailure { timber.log.Timber.e(it, "sweeping empty artists failed") }
         timber.log.Timber.i(
             "artists: %d rows merged, %d name groups, %d groups with two catalogue artists left alone",
             merged,

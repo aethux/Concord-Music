@@ -959,6 +959,20 @@ private fun PlayerSheet(
                                         .release(session)
                                 }
                             appleVideoScope.launch {
+                                // Concord: clear the stored pick first. The player resolves a song's
+                                // video from that pick, so without this the surface re-acquired the
+                                // same video the moment the song was queued back — "Stop video"
+                                // looked like it did nothing.
+                                songId?.let { id ->
+                                    runCatching {
+                                        com.mochyy.mochymusic.songedit.SongEditSaver.setVideo(
+                                            database = database,
+                                            songId = id,
+                                            videoId = null,
+                                            noVideo = true,
+                                        )
+                                    }
+                                }
                                 // the video replaced the queue, so the song has to be queued back
                                 songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
                                     playerConnection.playQueue(

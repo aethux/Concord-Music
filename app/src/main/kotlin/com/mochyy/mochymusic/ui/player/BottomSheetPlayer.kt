@@ -951,6 +951,13 @@ private fun PlayerSheet(
                             val songId = appleVideoSource
                             appleVideoSource = null
                             appleVideoId = null
+                            // Concord: the session is what renders the frame. Re-queueing the song
+                            // alone left it playing over the audio, so "Stop video" never stopped.
+                            com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.showing
+                                ?.let { session ->
+                                    com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions
+                                        .release(session)
+                                }
                             appleVideoScope.launch {
                                 // the video replaced the queue, so the song has to be queued back
                                 songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->

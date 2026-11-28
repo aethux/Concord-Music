@@ -375,7 +375,10 @@ fun PlayerActionMenu(
                 val youtubeVideoFound = remember(videoSong?.id) {
                     videoSong?.let { hasFoundVideo(it.id, it.isVideoSong) } == true
                 }
-                if (videoSong != null && (videoBackgroundOn || videoSong.isVideoSong || appleVideoSong != null)) {
+                // Concord: shown for every song. It used to require a video context — background on,
+                // a video song, or an Apple video reference — so the songs that most needed a match
+                // were the ones with no way to ask for one.
+                if (videoSong != null) {
                     val found = if (appleVideoSong != null) appleVideoFound else youtubeVideoFound
                     Spacer(modifier = Modifier.height(if (videoRowsShown) 8.dp else SectionGap))
                     MenuRow(

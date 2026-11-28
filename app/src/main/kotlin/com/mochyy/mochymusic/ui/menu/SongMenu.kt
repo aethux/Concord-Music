@@ -554,7 +554,8 @@ fun SongMenu(
 
         // Concord: which YouTube video this Apple song plays. The menu never offered it, so a search
         // result had no way to correct a bad match — the picker was only on the video rows.
-        if (isApple) {
+        // Concord: every song, not only Apple ones — a YouTube row has the same question to answer
+        run {
             item { Spacer(modifier = Modifier.height(12.dp)) }
             item {
                 Material3MenuGroup(

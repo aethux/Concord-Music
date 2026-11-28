@@ -1966,6 +1966,12 @@ private fun PlayerSheet(
                 title = song.title,
                 artist = song.artists.joinToString { it.name },
                 onDismiss = { pickVideoFor = null },
+                // Concord: the confirm plays. Without this the sheet closed and "See video" had to be
+                // pressed again — the pick was saved but never started.
+                onPicked = { youtubeId ->
+                    pickVideoFor = null
+                    appleVideoScope.launch { playYouTubeVideo(playerConnection, youtubeId) }
+                },
             )
         }
 

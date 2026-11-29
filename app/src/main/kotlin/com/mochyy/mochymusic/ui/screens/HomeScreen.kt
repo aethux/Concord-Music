@@ -885,9 +885,14 @@ fun HomeScreen(
 
     // Concord: signing in is Mochy's own import sheet, opened on Apple's sign-in
     val sheets = LocalZoomOutOverlayState.current
+    // Concord: a sign-in made while Home is open went unseen until the process restarted; ask again
+    // when Home comes back, and when the sign-in sheet it opened closes
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (appleSignedOut) appleHomeViewModel.retry() }
 // Concord: no Apple session means no Home to draw — one line of copy and one action
     if (appleSignedOut) {
-        AppleSignInPrompt(onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) })
+        AppleSignInPrompt(onSignIn = {
+            sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC, onClosed = { appleHomeViewModel.retry() })
+        })
         return
     }
 

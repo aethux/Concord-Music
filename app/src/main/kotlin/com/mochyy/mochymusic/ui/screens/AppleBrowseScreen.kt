@@ -44,6 +44,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -95,8 +97,13 @@ fun AppleBrowseScreen(
 
     // signing in is Mochy's own import sheet, opened on Apple's sign-in
     val sheets = LocalZoomOutOverlayState.current
+    // Concord: a sign-in made while this page is open went unseen until the process restarted; ask
+    // again when the page comes back, and when the sign-in sheet it opened closes
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (signedOut) viewModel.retry() }
     if (signedOut) {
-        AppleSignInPrompt(onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) })
+        AppleSignInPrompt(onSignIn = {
+            sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC, onClosed = { viewModel.retry() })
+        })
         return
     }
 
@@ -202,8 +209,13 @@ fun AppleBrowseRoomScreen(
     val signedOut by viewModel.signedOut.collectAsState()
 
     val sheets = LocalZoomOutOverlayState.current
+    // Concord: a sign-in made while this page is open went unseen until the process restarted; ask
+    // again when the page comes back, and when the sign-in sheet it opened closes
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (signedOut) viewModel.retry() }
     if (signedOut) {
-        AppleSignInPrompt(onSignIn = { sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC) })
+        AppleSignInPrompt(onSignIn = {
+            sheets.showLibraryImportSheet(AccountService.APPLE_MUSIC, onClosed = { viewModel.retry() })
+        })
         return
     }
 

@@ -30,8 +30,9 @@ one history.
 | `docs/` | The published docs site **plus** local-only research notes. See §3. | partly |
 | `assets/` | Discord presence art. Must stay at the repo root (see below). | yes |
 | `reference/mochy/` | A read-only clone of upstream Mochy, kept to compare behaviour and lift upstream fixes by hand. Has its own `.git`; never part of this repo. Update with `cd reference/mochy && git pull --ff-only`. | no |
+| `reference/mochy-desktop/` | A read-only clone of the Rust/Tauri Mochy desktop port (`alpha-1.0.0`), kept as the starting reference for `concord-desktop`. Has its own `.git`. | no |
 | `.github/workflows/` | CI. `build.yml`, `build_pr.yml`, `pages.yml`, `stale.yml`. | yes |
-| Root `*.md` | `PROJECT_INFO.md` (this map), `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, plus the credit and rule files. | yes |
+| Root `*.md` | `PROJECT_INFO.md` (this map), `UPSTREAM.md` (what upstream Mochy added since the fork), `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, plus the credit and rule files. | yes |
 
 `assets/` cannot move: `PresenceImages.kt` fetches
 `raw.githubusercontent.com/aethux/Concord-Music/main/assets/discord/v1`, so that exact path is live
@@ -179,13 +180,16 @@ document exists, `git log` is the only record.
 
 1. **Rust** — evaluation only, no code. `concord-rust/README.md` lists what to measure. The short
    version: a network-bound Compose app probably is not losing time to the JVM, so the baseline
-   numbers decide whether anything gets ported, and playback stays in Media3 either way.
+   numbers decide whether anything gets ported, and playback stays in Media3 either way. Before
+   writing anything, read `reference/mochy-desktop/` — a working Tauri + Rust port exists.
 2. **Desktop** — waits on §7.1. `concord-desktop/README.md` keeps the two candidates written down.
 3. **CI** — the workflows now run from `concord-mobile`. Watch the first run: `gradle/actions/setup-gradle`
    looks for the wrapper at the repo root, so caching may be skipped; the build itself is unaffected.
 4. **Branches** — the 17 remote `feature/*` branches were created against the old layout. Rebasing them
    onto the monorepo `main` will conflict on every moved file; land or park them before rebasing.
-5. **The Cider reference is local-only.** `AGENTS.md` points at `docs/engine/cider/`, which a fresh
+5. **Upstream backlog** — `UPSTREAM.md` lists what Mochy added since the 8.2.1 fork point and
+   whether Concord has it. It is a checklist to work through, not a merge plan.
+6. **The Cider reference is local-only.** `AGENTS.md` points at `docs/engine/cider/`, which a fresh
    clone will not have. That was already true before the monorepo move.
 
 ---

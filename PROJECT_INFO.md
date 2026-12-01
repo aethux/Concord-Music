@@ -29,6 +29,7 @@ one history.
 | `concord-desktop/` | Empty but for a README. Waits on the Rust verdict. | yes |
 | `docs/` | The published docs site **plus** local-only research notes. See §3. | partly |
 | `assets/` | Discord presence art. Must stay at the repo root (see below). | yes |
+| `reference/mochy/` | A read-only clone of upstream Mochy, kept to compare behaviour and lift upstream fixes by hand. Has its own `.git`; never part of this repo. Update with `cd reference/mochy && git pull --ff-only`. | no |
 | `.github/workflows/` | CI. `build.yml`, `build_pr.yml`, `pages.yml`, `stale.yml`. | yes |
 | Root `*.md` | `PROJECT_INFO.md` (this map), `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, plus the credit and rule files. | yes |
 

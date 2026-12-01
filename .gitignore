@@ -69,6 +69,9 @@ docs/mobile/*
 docs/planning/*
 !docs/planning/README.md
 
+# Reference clones: full repos with their own .git, kept for comparison and never part of this one
+/reference/
+
 # Logs, crash dumps & API response dumps
 *.log
 logcat*.txt

@@ -64,6 +64,7 @@ This matters more here than in most projects, because the reference notes are lo
 | `concord-mobile/local.properties` | Your SDK path and API keys. |
 | Keystores (`*.keystore`, `concord-mobile/app/keystore/`) | Signing material. |
 | `.scratch/` | Local issue tracker and specs. |
+| `reference/mochy/` | Upstream Mochy cloned for comparison. Its own git repo; keep it out of this one. |
 | `build/`, `.gradle/`, `.kotlin/`, `*.apk`, `*.so`, `*.bin` | Generated. |
 
 If you are unsure, `git status --ignored` shows what git is deliberately not taking. Do not

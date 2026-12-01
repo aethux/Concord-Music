@@ -9,11 +9,11 @@
 bin/
 gen/
 out/
-app/release
-app/universal*/
-app/arm64*/
-app/armeabi*/
-app/x86*/
+concord-mobile/app/release
+concord-mobile/app/universal*/
+concord-mobile/app/arm64*/
+concord-mobile/app/armeabi*/
+concord-mobile/app/x86*/
 
 # Gradle files & caches
 .gradle/
@@ -50,6 +50,8 @@ implementation_plan.md
 transcript_*.txt
 # local-markdown issue tracker used by the agent skills (see docs/agents/issue-tracker.md)
 .scratch/
+# docs/ is the published site plus local-only research notes. Only what is named below is
+# published; docs/engine (the Cider reference), docs/mobile screenshots and docs/planning stay local.
 docs/*
 !docs/index.html
 !docs/.nojekyll
@@ -58,6 +60,14 @@ docs/*
 !docs/modules/
 # agent-skills setup is part of the repo, not generated docs
 !/docs/agents/
+docs/agents/GEMINI.md
+# these two were tracked before the monorepo move, so they stay tracked
+!docs/mobile/
+docs/mobile/*
+!docs/mobile/QA-2026-11-27.md
+!docs/planning/
+docs/planning/*
+!docs/planning/README.md
 
 # Logs, crash dumps & API response dumps
 *.log
@@ -65,11 +75,11 @@ logcat*.txt
 *_log.txt
 *_logs.txt
 crash*.txt
-app/*.json
+concord-mobile/app/*.json
 
 # Keystores
-app/persistent-debug.keystore
-app/keystore/
+concord-mobile/app/persistent-debug.keystore
+concord-mobile/app/keystore/
 
 # Native & C++ build outputs
 .externalNativeBuild
@@ -77,7 +87,7 @@ app/keystore/
 *.so
 *.bin
 # the ear measurements 3d sims places sounds with, built by tools/stage/make_hrtf.py
-!app/src/main/assets/stage_hrtf.bin
+!concord-mobile/app/src/main/assets/stage_hrtf.bin
 
 # Scratch files in the repo root (not part of the build)
 /screenshots/
@@ -94,9 +104,14 @@ app/keystore/
 
 # Misc
 *.py
-!scripts/*.py
-!tools/stage/*.py
+!concord-mobile/scripts/*.py
+!concord-mobile/tools/stage/*.py
 .env
 output-metadata.json
 vcs.xml
 lint/
+
+# Rust build output
+target/
+__pycache__/
+*.pyc

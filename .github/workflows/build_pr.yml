@@ -9,6 +9,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: concord-mobile
+
     steps:
       - uses: actions/checkout@v6
         with:
@@ -61,6 +65,6 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: app-universal-debug-pr-${{ github.event.number }}
-          path: app/build/outputs/apk/universalFoss/debug/*.apk
+          path: concord-mobile/app/build/outputs/apk/universalFoss/debug/*.apk
           # a pr's apk is for trying it before merging, after a week it's just eating actions storage
           retention-days: 7

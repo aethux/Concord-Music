@@ -6,7 +6,10 @@ on:
     branches: [ '**' ]
     paths-ignore:
       - 'README.md'
-      - 'fastlane/**'
+      - 'docs/**'
+      - 'concord-rust/**'
+      - 'concord-desktop/**'
+      - 'concord-mobile/fastlane/**'
       - 'assets/**'
       - '.github/**/*.md'
   pull_request:
@@ -17,6 +20,9 @@ jobs:
     name: Build Universal GMS Debug
     runs-on: ubuntu-latest
     if: github.actor != 'dependabot[bot]'
+    defaults:
+      run:
+        working-directory: concord-mobile
     steps:
       - uses: actions/checkout@v5
 
@@ -63,6 +69,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-universal-gms-debug
-          path: app/build/outputs/apk/universalGms/debug/*.apk
+          path: concord-mobile/app/build/outputs/apk/universalGms/debug/*.apk
           # a debug apk is only for trying the build, after a week it's just eating actions storage
           retention-days: 7

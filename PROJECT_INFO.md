@@ -30,6 +30,7 @@ one history.
 | `docs/` | The published docs site **plus** local-only research notes. See §3. | partly |
 | `assets/` | Discord presence art. Must stay at the repo root (see below). | yes |
 | `.github/workflows/` | CI. `build.yml`, `build_pr.yml`, `pages.yml`, `stale.yml`. | yes |
+| Root `*.md` | `PROJECT_INFO.md` (this map), `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, plus the credit and rule files. | yes |
 
 `assets/` cannot move: `PresenceImages.kt` fetches
 `raw.githubusercontent.com/aethux/Concord-Music/main/assets/discord/v1`, so that exact path is live
@@ -94,6 +95,12 @@ the research notes, which matches how they were kept before the move.
 
 `docs/mobile/QA-2026-11-27.md` and `docs/planning/README.md` are tracked; the rest of those folders
 is not.
+
+**The rule, in one line:** if it is the app, the published site, the Discord art, or project
+paperwork, it goes in the repo. If it is research notes, keys, a keystore, a local tracker entry or a
+build artefact, it stays local. The full table is in
+[CONTRIBUTING.md § What belongs in the repo](CONTRIBUTING.md#what-belongs-in-the-repo-and-what-stays-local),
+and `.gitignore` is the enforcement.
 
 **Cider is not open source.** Those notes record observed behaviour and request shapes. No Cider
 code, bundle, asset, string or theme goes into Concord — re-implement it, and probe when unsure.
@@ -175,9 +182,10 @@ document exists, `git log` is the only record.
 2. **Desktop** — waits on §7.1. `concord-desktop/README.md` keeps the two candidates written down.
 3. **CI** — the workflows now run from `concord-mobile`. Watch the first run: `gradle/actions/setup-gradle`
    looks for the wrapper at the repo root, so caching may be skipped; the build itself is unaffected.
-4. **Cleanup** — the pre-move directory `/home/aeth/WebDev/Concord` still holds only build caches and
-   can be deleted.
-5. **Docs still to write** — `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`.
+4. **Branches** — the 17 remote `feature/*` branches were created against the old layout. Rebasing them
+   onto the monorepo `main` will conflict on every moved file; land or park them before rebasing.
+5. **The Cider reference is local-only.** `AGENTS.md` points at `docs/engine/cider/`, which a fresh
+   clone will not have. That was already true before the monorepo move.
 
 ---
 

@@ -1,239 +1,191 @@
-# Concord – Project Information & Context Locations
+# Concord — project map
 
-**Project:** Concord – a fork of Mochy Music (GPL‑3.0)  
-**Branch:** `main` → `origin/main`  
-**Author:** realidkroo (Mochy Music) – see [AGENTS.md](../concord/AGENTS.md) for credit rules  
-**Workspace snapshot:** 2026‑12‑01 (IST, UTC+05:30)  
+Concord is a music client for Android. It keeps Mochy Music's look, layout and features and takes
+its Apple Music mechanics — endpoints, call order, caching, failure codes — from the Cider reference
+notes, so it behaves like Apple Music's web player.
 
----
+Short history, so the naming makes sense:
 
-## 1.  Root project information
+- **Mochy Music** (`realidkroo`, GPL-3.0) — the app Concord forked. Its UI, modules and player are
+  what Concord uses.
+- **Mocha** — an earlier fork that tried to bolt Apple Music sync onto Mochy. Abandoned because it
+  got too tangled.
+- **Concord** — this project. Started clean from Mochy, with the Apple side redesigned around what
+  Cider actually does.
 
-| Item | Path | Description |
-|------|------|-------------|
-| **Root directory** | `/home/aeth/WebDev/Concord` | Working directory for all tools, scripts, and builds |
-| **Main build file** | `build.gradle.kts` | Root‑level Kotlin/Gradle configuration |
-| **Agent rules** | `concord/AGENTS.md` | Hard rules for AI coding on this repo; credit, no paywalls, plain‑words |
-| **Claude/Codex guide** | `concord/CLAUDE.md` | Coding conventions, tool usage, and workflow notes |
-| **README** | `README.md` | Project overview, quick‑start, and credits |
-| **Git ignore** | `.gitignore` | File patterns to exclude |
-| **Kotlin config** | `.kotlin/` | Kotlin plugin settings, sessions, error handling |
-| **GitHub actions** | `.github/workflows/` | CI/CD pipelines |
-| **Issue template** | `.github/ISSUE_TEMPLATE/` | Ticket format |
-| **Build outputs** | `build/` | Compiled artifacts, reports |
-| **Assets** | `assets/` | Icons, images, sounds, etc. |
-| **Fastlane** | `fastlane/metadata/` | App store metadata |
-| **Modules** | `modules/` | Independent libraries and plugins |
-| **Concord cider** | `concord/cider/` | Apple Music engine, test harnesses, fixtures |
-| **Concord prompts** | `concord/prompts/` | Prompt templates for agents |
-| **Concord screenshots** | `concord/screenshots/` | UI captures for QA |
-| **Concord tools** | `concord/tools/` | Helper scripts, Linters, tests |
-| **App source** | `app/src/` | Kotlin source set for the main app |
-| **App keystore** | `app/keystore/` | Signing keys |
-| **App schemas** | `app/schemas/` | XML schemas for data |
-| **App build** | `app/build.gradle.kts` | App‑level Kotlin build |
-| **App CXX** | `app/.cxx/` | CXX compiler cache |
-| **App fastlane** | `fastlane/` | Android fastlane config |
+Current version: **0.1.1** (`versionCode 2`).
 
 ---
 
-## 2.  Context files – locations and purpose
+## 1. Where everything lives
 
-| Context file | Path | Purpose | Related to |
-|--------------|------|---------|------------|
-| **AGENTS.md** | `concord/AGENTS.md` | Hard rules for AI coding; credit, no paywalls, plain‑words | All AI work on this repo |
-| **CLAUDE.md** | `concord/CLAUDE.md` | Coding conventions, tool usage, workflow | All AI work on this repo |
-| **README.md** | `README.md` | Project overview, quick‑start, credits | All AI work on this repo |
-| **build.gradle.kts** | `build.gradle.kts` | Root‑level Kotlin/Gradle config | All builds |
-| **concord/cider/README.md** | `concord/cider/README.md` | Apple Music engine overview | Apple Music engine |
-| **concord/cider/fixtures/README.md** | `concord/cider/fixtures/README.md` | Fixture files for Apple Music tests | Apple Music engine |
-| **concord/cider/harness/README.md** | `concord/cider/harness/README.md` | Test harness for Apple Music | Apple Music engine |
-| **modules/README.md** | `modules/README.md` | Module overview, dependencies | All modules |
-| **modules/api/build.gradle.kts** | `modules/api/build.gradle.kts` | API module config | API module |
-| **modules/bridge/build.gradle.kts** | `modules/bridge/build.gradle.kts` | Bridge module config | Bridge module |
-| **modules/applemusic/build.gradle.kts** | `modules/applemusic/build.gradle.kts` | Apple Music module config | Apple Music module |
-| **modules/monochrome/build.gradle.kts** | `modules/monochrome/build.gradle.kts` | Monochrome module config | Monochrome module |
-| **modules/jiosaavn/build.gradle.kts** | `modules/jiosaavn/build.gradle.kts` | JioSaavn module config | JioSaavn module |
+The repo is a monorepo so the Android app, the Rust evaluation and a future desktop build can share
+one history.
+
+| Path | What it is | In git? |
+|---|---|---|
+| `concord-mobile/` | The Android app. A complete Gradle root: `app/`, `modules/`, `providers/`, `fastlane/`, `gradlew`. | yes |
+| `concord-rust/` | Empty but for a README. Holds the Rust decision criteria until there is a decision. | yes |
+| `concord-desktop/` | Empty but for a README. Waits on the Rust verdict. | yes |
+| `docs/` | The published docs site **plus** local-only research notes. See §3. | partly |
+| `assets/` | Discord presence art. Must stay at the repo root (see below). | yes |
+| `.github/workflows/` | CI. `build.yml`, `build_pr.yml`, `pages.yml`, `stale.yml`. | yes |
+
+`assets/` cannot move: `PresenceImages.kt` fetches
+`raw.githubusercontent.com/aethux/Concord-Music/main/assets/discord/v1`, so that exact path is live
+in shipped builds.
 
 ---
 
-## 3.  Project structure at a glance
+## 2. concord-mobile
 
-```
-/home/aeth/WebDev/Concord
-├── .github/
-│   ├── ISSUE_TEMPLATE/
-│   │   └── issue-template.md
-│   ├── copilot-instructions.md
-│   │   └── copilot-instructions.md
-│   └── workflows/
-│         └── ci-build.yml
-├── assets/
-│   └── discord/
-│       └── icon.png
-├── build.gradle.kts
-├── build/
-│   └── reports/
-├── concord/
-│   ├── AGENTS.md
-│   ├── CLAUDE.md
-│   ├── cider/
-│   │   ├── README.md
-│   │   ├── cider-probe.md
-│   │   ├── fixtures/
-│   │   │   └── README.md
-│   │   ├── harness/
-│   │   │   └── README.md
-│   │   ├── live-radio-streams.md
-│   │   └── tools/
-│   │       └── build.sh
-│   └── prompts/
-│       ├── artist-hero-logo-video.md
-│       └── A-page-payload-cache.md
-├── app/
-│   ├── build.gradle.kts
-│   ├── keystore/
-│   │   └── debug.keystore
-│   ├── schemas/
-│   │   └── app.schema.xml
-│   └── src/
-│         └── main/
-│           └── java/
-│               └── com/
-│                   └── concord/
-│                     └── app/
-├── fastlane/
-│   └── metadata/
-│       └── android.json
-└── modules/
-    ├── README.md
-    ├── api/
-    │   └── build.gradle.kts
-    ├── bridge/
-    │   └── build.gradle.kts
-    ├── applemusic/
-    │   └── build.gradle.kts
-    ├── monochrome/
-    │   └── build.gradle.kts
-    └── jiosaavn/
-        └── build.gradle.kts
+### Build
+
+```bash
+cd concord-mobile
+./gradlew :app:compileArm64FossDebugKotlin   # the quick check before saying a change works
+./gradlew assembleUniversalFossDebug         # what the PR workflow builds
+./gradlew installDebug
 ```
 
----
+`local.properties` (SDK path plus LastFM/Discord keys) is git-ignored and must be created by hand on
+a fresh clone — those keys are needed for a full build.
 
-## 4.  Quick‑start
+### Shape
 
-1. **Clone or checkout**  
-   ```bash
-   cd /home/aeth/WebDev/Concord
-   ./gradlew :app:compileArm64FossDebugKotlin
-   ```
-2. **Build**  
-   ```bash
-   ./gradlew assembleRelease
-   ```
-3. **Run**  
-   ```bash
-   ./gradlew installDebug
-   ```
+| Item | Value |
+|---|---|
+| Application ID | `com.concord.player` |
+| Kotlin namespace | `com.mochyy.mochymusic` (kept deliberately, see `app/build.gradle.kts`) |
+| Code | `concord-mobile/app/src/main/kotlin/com/mochyy/mochymusic/` |
+| Source sets | `main`, `debug`, `foss`, `gms`, `fdroid`, `test`, `androidTest` |
+| SDK | compile 37, min 24, target 37 |
+| Kotlin / Compose / AGP | 2.3.10 / 1.10.2 / 9.0.0 |
 
----
+**Modules** (`concord-mobile/modules/`, built into the app): `api` (the contract every module is
+written against), `bridge` (loads a module that brings its own code as a zip), `applemusic`,
+`monochrome`, `jiosaavn`.
 
-## 5.  Credits
+**Providers** (`concord-mobile/providers/`, one Gradle module each): `applecanvas`, `artistvideo`,
+`betterlyrics`, `canvas`, `directlyrics`, `genius`, `innertube`, `kugou`, `lastfm`, `lrclib`,
+`musixmatch`, `paxsenixlyrics`, `shazamkit`, `simpmusic`, `wikipedia`, `youlyplus`.
 
-- **Mochy Music** – free, open‑source software (GPL‑3.0) by realidkroo.  
-  See `concord/AGENTS.md` for credit rules on forks and renames.  
-- **Cider** – Apple Music engine from `concord/cider/`.  
-- **All others** – see `README.md` for a full credits list.
+Note that `providers/innertube` and similar are other people's work and keep their own credit —
+Mochy's credit does not go inside them.
 
 ---
 
-## 6.  What changed?
+## 3. docs
 
-- **Added** `PROJECT_INFO.md` – a single place that lists all project‑related files and their locations.  
-- **Updated** `concord/AGENTS.md` – added a note referencing this new file.  
-- **Verified** – `git status` shows all changes; `git diff` confirms the new file and updates.
+The site is published by `pages.yml` from `docs/`. `.gitignore` publishes only the site and ignores
+the research notes, which matches how they were kept before the move.
 
----
+**Published:** `index.html`, `assets/`, `wiki/`, `modules/`, `agents/`
 
-## 7.  What’s next?
+**Local only** (on disk, not in git):
 
-1. **Add a `CHANGELOG.md`** – track changes over time.  
-2. **Add a `CONTRIBUTING.md`** – guide new contributors.  
-3. **Add a `SECURITY.md`** – document security contacts and procedures.  
+| Folder | What's in it |
+|---|---|
+| `docs/engine/cider/` | The Cider reference: API shapes, engine methods, play reporting, smart playlists, sorting, uploads, fixtures, harness. Start at `cider/README.md`, then `cider/AUDIT.md` to see what was actually run against a real account versus only read. |
+| `docs/engine/` | `apple-endpoints-audit.md`, `cider-endpoints.md`, `cider-features.md`, `engine-port.md`, `cider-probe.md`, and the probe scripts in `tools/`. |
+| `docs/mobile/` | `apple-pages.md`, `apple-surface.md`, `apple-load-model.md`, `menu-inventory.md`, `playlist-features.md`, `screenshots/`. |
+| `docs/planning/` | `STATE.md`, `PLAN.md`, `IDEA.md`. |
+| `docs/prompts/` | Prompt templates for agent work. |
 
----
+`docs/mobile/QA-2026-11-27.md` and `docs/planning/README.md` are tracked; the rest of those folders
+is not.
 
-*End of PROJECT_INFO.md*  
-
----
-
-## 8.  Releases
-
-| Release | Tag | Date | What it shipped |
-|---------|-----|------|-----------------|
-| **Concord 0.1.0** | `concord-0.1.0` | 2026‑11‑20 | Initial Concord release |
-| **Concord 0.1.1** | `concord-0.1.1` | 2026‑12‑01 | Fixed Apple Music session handling, video player bug |
-| **Mochy 8.2.1** | `Mochy-8.2.1` | 2026‑11‑15 | Base release for fork |
-| **Mochy 8.3.0** | `mochy-8.3.0` | 2026‑11‑22 | Major feature update |
-| **Mochy 8.3.1** | `Mochy-8.3.1` | 2026‑11‑23 | Bug fix |
-| **Mochy 8.3.2** | `Mochy-8.3.2` | 2026‑11‑24 | Performance tweak |
-| **Mochy 8.4.0** | `mochy-8.4.0` | 2026‑12‑02 | New features, performance improvements |
-| **Mochy 8.4.1** | `Mochy-8.4.1` | 2026‑12‑05 | Minor fix |
-| **Mochy 8.4.2** | `Mochy-8.4.2` | 2026‑12‑08 | Stability update |
-| **Mochy 8.4.2.1** | `Mochy-8.4.2.1` | 2026‑12‑09 | Patch |
-| **Mochy 8.4.2.2** | `Mochy-8.4.2.2` | 2026‑12‑10 | Patch |
-| **Mochy 8.4.3** | `Mochy-8.4.3` | 2026‑12‑11 | Feature update |
-| **Mochy 8.4.4** | `Mochy-8.4.4` | 2026‑12‑12 | Bug fix |
-| **Mochy 8.4.5** | `Mochy-8.4.5` | 2026‑12‑13 | Performance improvement |
-| **Mochy 8.4.6** | `Mochy-8.4.6` | 2026‑12‑14 | Final touch |
-| **Musicfy 8.0.0** | `musicfy-8.0.0` | 2026‑11‑10 | Base release |
-| **Musicfy 8.1.0** | `musicfy-8.1.0` | 2026‑11‑18 | Major feature update |
-| **Musicfy 8.1.1** | `musicfy-8.1.1` | 2026‑11‑20 | Bug fix |
+**Cider is not open source.** Those notes record observed behaviour and request shapes. No Cider
+code, bundle, asset, string or theme goes into Concord — re-implement it, and probe when unsure.
 
 ---
 
-## 9.  Features
+## 4. Rules and context files
 
-| Feature | Commit | Path | Description |
-|---------|--------|------|-------------|
-| **Home page** | `d320f7f7` | `concord/apple-pages.md` | Home page layout and routing |
-| **Browse page** | `d320f7f7` | `concord/apple-pages.md` | Browse page layout and routing |
-| **Apple Music session** | `d320f7f7` | `concord/apple-pages.md` | Session handling for Apple Music |
-| **Video player** | `ee75e053` | `concord/video-player.md` | Video player knows which song a playing video belongs to |
-| **Stop video** | `1c862c5b` | `concord/video-player.md` | Stop video tap stops and releases the video session |
-| **Video picker** | `f2b2b902` | `concord/video-player.md` | Video picker plays the video it picks |
-| **Video row** | `e9ac4b50` | `concord/apple-pages.md` | Video row for every song in the sheet and in the player |
-| **Apple song row** | `565245dc` | `concord/apple-pages.md` | An AM_ row is an Apple song, whatever it was stamped before |
-| **Apple row source** | `ee44f0a0` | `concord/apple-pages.md` | Add sets the row’s source, so it shows in the library at once |
-| **Real library membership** | `4898501d` | `concord/apple-pages.md` | Real library membership, date‑added order, writes that land |
-| **Discord secret** | `b70aa7b0` | `concord/apple-pages.md` | Send the app secret, ask for the scopes that exist |
-| **Keystore** | `a5f54650` | `.gitignore` | Keep the release keystore out |
-| **Updater** | `24ed39d5` | `build.gradle.kts` | See 0.x releases |
-| **Widget dashboard** | `e6468a3f` | `concord/widget-dashboard.md` | A dashboard card and a one‑row version |
-| **Player transport** | `85c78088` | `concord/apple-pages.md` | The widget buttons take the player’s transport |
-| **Apple artist heart** | `85c78088` | `concord/apple-pages.md` | An artist’s heart is Apple’s favourite |
-| **Home and Browse re‑check** | `d320f7f7` | `concord/apple-pages.md` | Re‑check the session when they come back |
-| **Video session** | `1c862c5b` | `concord/video-player.md` | Stop video releases the video session |
-| **Picker plays video** | `63f5bded` | `concord/video-player.md` | The picker plays the video it picks |
+| File | Purpose |
+|---|---|
+| `AGENTS.md` | Hard rules for any AI touching this repo: keep Mochy's credit, no paywalls, explain in plain words, check the build before claiming success, hands off signing/version/app ID/CI/translations/db schema without a yes. |
+| `CLAUDE.md` | Coding conventions and workflow notes. |
+| `GEMINI.md` | Same body of guidance for Gemini-based tools. |
+| `docs/agents/domain.md`, `docs/agents/issue-tracker.md` | Domain vocabulary and the `.scratch/` issue tracker the agent skills read first. |
+| `.scratch/` | Local markdown issue tracker and specs. Git-ignored. |
+
+The published `AGENTS.md` and `CLAUDE.md` at the root are intentionally public so every fork's AI
+reads them.
 
 ---
 
-## 10.  Related locations
+## 5. Releases
 
-| Category | Location | Notes |
-|----------|----------|-------|
-| **GitHub repo** | https://github.com/realidkroo/mochy-music | Original Mochy fork |
-| **Cider engine** | `concord/cider/` | Apple Music engine, test harnesses, fixtures |
-| **Concord prompts** | `concord/prompts/` | Prompt templates for agents |
-| **Concord screenshots** | `concord/screenshots/` | UI captures for QA |
-| **Concord tools** | `concord/tools/` | Helper scripts, linters, tests |
-| **Assets** | `assets/discord/icon.png` | Discord icon |
-| **Fastlane metadata** | `fastlane/metadata/android.json` | App store metadata |
-| **Kotlin sessions** | `.kotlin/sessions/` | Kotlin session logs |
-| **Kotlin errors** | `.kotlin/errors/` | Error handling notes |
-| **Issue template** | `.github/ISSUE_TEMPLATE/bug_report.md` | Bug report format |
-| **Issue template** | `.github/ISSUE_TEMPLATE/feature_request.md` | Feature request format |
-| **Pull request template** | `.github/pull_request_template.md` | PR format |
-| **Copilot instructions** | `.github/copilot-instructions.md` | AI‑coding instructions |
+Dates are the tag dates from git, not estimates.
 
+| Release | Tag | Date |
+|---|---|---|
+| Concord 0.1.1 | `concord-0.1.1` | 2026-11-29 |
+| Concord 0.1.0 | `concord-0.1.0` | 2026-11-28 |
+| Mochy 8.4.6 | `mochy-8.4.6` | 2026-11-23 |
+| Mochy 8.4.5 | `mochy-8.4.5` | 2026-11-21 |
+| Mochy 8.4.4 | `mochy-8.4.4` | 2026-11-21 |
+| Mochy 8.4.3 | `mochy-8.4.3` | 2026-11-20 |
+| Mochy 8.4.2.2 | `mochy-8.4.2.2` | 2026-11-19 |
+| Mochy 8.4.2.1 | `mochy-8.4.2.1` | 2026-11-19 |
+| Mochy 8.4.2 | `Mochy-8.4.2` | 2026-11-16 |
+| Mochy 8.4.1 | `mochy-8.4.1` | 2026-11-14 |
+| Mochy 8.4.0 | `mochy-8.4.0` | 2026-11-12 |
+| Mochy 8.3.2 | `Mochy-8.3.2` | 2026-11-03 |
+| Mochy 8.3.1 | `Mochy-8.3.1` | 2026-11-01 |
+| Mochy 8.3.0 | `mochy-8.3.0` | 2026-11-01 |
+| Mochy 8.2.1 | `Mochy-8.2.1` | 2026-10-27 |
+| Musicfy 8.1.1 | `musicfy-8.1.1` | 2026-10-25 |
+| Musicfy 8.1.0 | `musicfy-8.1.0` | 2026-10-19 |
+| Musicfy 8.0.0 | `musicfy-8.0.0` | 2026-10-14 |
+
+---
+
+## 6. Feature map
+
+Each row is a shipped behaviour, the commit that landed it, and where it is written up. Where no
+document exists, `git log` is the only record.
+
+| Feature | Commit | Where it's documented |
+|---|---|---|
+| Home and Browse pages | `d320f7f7` | `docs/mobile/apple-pages.md` |
+| Apple Music session re-check | `d320f7f7` | `docs/mobile/apple-pages.md` |
+| Video player knows its song | `ee75e053` | `docs/mobile/apple-pages.md` |
+| Stop video releases the session | `1c862c5b` | `docs/mobile/apple-pages.md` |
+| Video picker plays what it picks | `f2b2b902`, `63f5bded` | `docs/mobile/apple-pages.md` |
+| Video row for every song | `e9ac4b50` | `docs/mobile/apple-pages.md` |
+| `AM_` rows are Apple songs | `565245dc` | commit only |
+| Add sets the row's source | `ee44f0a0` | commit only |
+| Real library membership | `4898501d` | `docs/planning/STATE.md` |
+| Discord secret and scopes | `b70aa7b0` | commit only |
+| Release keystore stays out | `a5f54650` | `.gitignore` |
+| Updater | `24ed39d5` | `concord-mobile/build.gradle.kts` |
+| Widget dashboard | `e6468a3f` | commit only |
+| Widget player transport | `85c78088` | `docs/mobile/QA-2026-11-27.md` |
+| Apple artist heart | `85c78088` | `docs/mobile/QA-2026-11-27.md` |
+
+---
+
+## 7. Open items
+
+1. **Rust** — evaluation only, no code. `concord-rust/README.md` lists what to measure. The short
+   version: a network-bound Compose app probably is not losing time to the JVM, so the baseline
+   numbers decide whether anything gets ported, and playback stays in Media3 either way.
+2. **Desktop** — waits on §7.1. `concord-desktop/README.md` keeps the two candidates written down.
+3. **CI** — the workflows now run from `concord-mobile`. Watch the first run: `gradle/actions/setup-gradle`
+   looks for the wrapper at the repo root, so caching may be skipped; the build itself is unaffected.
+4. **Cleanup** — the pre-move directory `/home/aeth/WebDev/Concord` still holds only build caches and
+   can be deleted.
+5. **Docs still to write** — `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`.
+
+---
+
+## 8. Credits
+
+- **Mochy Music** by realidkroo — https://github.com/realidkroo/mochy-music — GPL-3.0. Mochy is itself
+  a fork of ViviMusic, built on Metrolist; those credits stay too.
+- **Cider** — the Apple Music behaviour reference. Observed behaviour only, no code copied.
+- **Providers and libraries** — each keeps its own credit; see `README.md` and `CREDITS.md`.
+
+Forking and renaming are welcome. Passing Mochy's work off as made from scratch is not.

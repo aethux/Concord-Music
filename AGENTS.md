@@ -139,13 +139,13 @@ the tracker.
 ## Concord: Mochy's face, Cider's engine
 
 This repo is Concord — a Mochy fork that keeps Mochy's UI and takes its Apple Music mechanics from the
-Cider reference in `concord/cider/`. When the two sources disagree:
+Cider reference in `docs/engine/cider/`. When the two sources disagree:
 
 - **How it looks, moves and is built** — Mochy. Compose, the module system, the player, the theme.
-- **How Apple actually behaves** — `concord/cider/`. Endpoints, bodies, call order, failure codes, ids
+- **How Apple actually behaves** — `docs/engine/cider/`. Endpoints, bodies, call order, failure codes, ids
   (`i.` library id versus catalogue id), caching, write discipline.
 
-Read `concord/cider/README.md` before implementing any Apple feature, and `AUDIT.md` before trusting
+Read `docs/engine/cider/README.md` before implementing any Apple feature, and `AUDIT.md` before trusting
 one — it says what was executed on a real account and what was only read from code. `fixtures/` holds
 the captured responses to check a claim against.
 

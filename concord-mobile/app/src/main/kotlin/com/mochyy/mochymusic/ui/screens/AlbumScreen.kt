@@ -204,27 +204,23 @@ fun AlbumScreen(
 
     fun play(startIndex: Int = 0, shuffled: Boolean = false) {
         val current = album ?: return
+        // the player's one shuffle: the album keeps its own order underneath
+        playerConnection.player.shuffleModeEnabled = shuffled
+        val start = if (shuffled) 0 else startIndex
         // An Apple album is its own queue. LocalAlbumRadio continues by asking YouTube for the
         // album's playlist id, which cannot answer an Apple album and must not be asked at all.
         if (viewModel.isAppleAlbum) {
-            val songs = if (shuffled) current.songs.shuffled() else current.songs
             playerConnection.playQueue(
                 ListQueue(
                     title = current.album.title,
-                    items = songs.map { it.toMediaItem() },
-                    startIndex = if (shuffled) 0 else startIndex.coerceIn(0, (songs.size - 1).coerceAtLeast(0)),
+                    items = current.songs.map { it.toMediaItem() },
+                    startIndex = start.coerceIn(0, (current.songs.size - 1).coerceAtLeast(0)),
                 )
             )
             return
         }
         playerConnection.service.getAutomix(playlistId)
-        playerConnection.playQueue(
-            if (shuffled) {
-                LocalAlbumRadio(current.copy(songs = current.songs.shuffled()))
-            } else {
-                LocalAlbumRadio(current, startIndex = startIndex)
-            }
-        )
+        playerConnection.playQueue(LocalAlbumRadio(current, startIndex = start))
     }
 
     // this page's own pull: Apple's album page (or the local row) is re-read, nothing else is

@@ -290,11 +290,13 @@ fun OnlinePlaylistScreen(
                         }
                     },
                     onShuffleClick = {
+                        // the player's one shuffle: the playlist keeps its fetched order underneath
+                        playerConnection.player.shuffleModeEnabled = true
                         playerConnection.playQueue(
                             YouTubePlaylistQueue(
                                 playlistId = currentPlaylist.id,
                                 playlistTitle = currentPlaylist.title,
-                                initialSongs = songs.shuffled(),
+                                initialSongs = songs,
                                 initialContinuation = viewModel.continuation
                             )
                         )

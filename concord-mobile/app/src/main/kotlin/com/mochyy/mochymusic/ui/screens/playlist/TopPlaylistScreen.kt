@@ -124,8 +124,15 @@ fun TopPlaylistScreen(
 
     fun play(startIndex: Int = 0, shuffled: Boolean = false) {
         if (all.isEmpty()) return
-        val list = if (shuffled) all.shuffled() else all
-        playerConnection.playQueue(ListQueue(title = name, items = list.map { it.toMediaItem() }, startIndex = startIndex))
+        // the player's one shuffle: the queue keeps this page's order underneath
+        playerConnection.player.shuffleModeEnabled = shuffled
+        playerConnection.playQueue(
+            ListQueue(
+                title = name,
+                items = all.map { it.toMediaItem() },
+                startIndex = if (shuffled) 0 else startIndex,
+            )
+        )
     }
 
     if (showRemoveDownloadDialog) {

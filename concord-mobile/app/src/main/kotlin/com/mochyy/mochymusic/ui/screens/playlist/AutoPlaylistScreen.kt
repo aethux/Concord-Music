@@ -484,7 +484,11 @@ fun AutoPlaylistScreen(
                     onPlayClick = {
                         if (isThisQueue) playerConnection.togglePlayPause() else playAll(current)
                     },
-                    onShuffleClick = { playAll(current.shuffled()) },
+                    onShuffleClick = {
+                        // the player's one shuffle: the list keeps its own order underneath
+                        playerConnection.player.shuffleModeEnabled = true
+                        playAll(current)
+                    },
                     sortControl = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isLiked) {

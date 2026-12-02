@@ -185,7 +185,15 @@ fun LibraryRecentlyAddedScreen(
             .union(WindowInsets.ime).asPaddingValues(),
         isPlaying = isThisQueue && isPlaying.value,
         onPlayClick = { if (isThisQueue) playerConnection.togglePlayPause() else play(null, shuffle = false) },
-        onShuffleClick = { play(null, shuffle = true) },
+        onShuffleClick = {
+            // the circle is the player's one shuffle: lit, a tap turns it off and leaves the
+            // queue's own order in place; dark, it starts this page shuffled
+            if (playerConnection.player.shuffleModeEnabled) {
+                playerConnection.player.shuffleModeEnabled = false
+            } else {
+                play(null, shuffle = true)
+            }
+        },
         query = query,
         onQueryChange = { query = it },
         searchPlaceholder = stringResource(R.string.lib_recent_search),

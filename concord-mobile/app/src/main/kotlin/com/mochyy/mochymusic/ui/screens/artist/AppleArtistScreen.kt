@@ -323,7 +323,15 @@ fun AppleArtistScreen(
                             onRadio = {
                                 scope.launch { viewModel.stationQueue()?.let { playerConnection.playQueue(it) } }
                             },
-                            onShuffle = { play(songs, shuffled = true) },
+                            onShuffle = {
+                                // one shuffle everywhere: lit, the circle turns the mode off and
+                                // keeps the playing queue's own order; dark, it starts shuffling
+                                if (playerConnection.player.shuffleModeEnabled) {
+                                    playerConnection.player.shuffleModeEnabled = false
+                                } else {
+                                    play(songs, shuffled = true)
+                                }
+                            },
                         )
                     }
                 }

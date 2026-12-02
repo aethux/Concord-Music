@@ -133,9 +133,16 @@ private fun ShelfAlbumsScreen(
             }
         },
         // Every album here has its songs on hand, so these play them all for real: album by
-        // album, or every album's songs here shuffled together.
+        // album, or every album's songs here shuffled together. The shuffle circle reflects the
+        // player's one mode, so a tap while it is lit turns the mode off instead of restarting.
         onPlay = { playAll(shuffle = false) },
-        onShuffle = { playAll(shuffle = true) },
+        onShuffle = {
+            if (playerConnection.player.shuffleModeEnabled) {
+                playerConnection.player.shuffleModeEnabled = false
+            } else {
+                playAll(shuffle = true)
+            }
+        },
         modifier = modifier,
         pureBlack = pureBlack,
     )

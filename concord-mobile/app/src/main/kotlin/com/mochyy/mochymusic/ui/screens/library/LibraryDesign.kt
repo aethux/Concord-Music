@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.ui.component.HomeTrackRow
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import androidx.compose.ui.text.TextStyle
@@ -480,6 +482,10 @@ fun LibraryPlayBar(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // the one shuffle: the same mode the queue page, the song menu and the notification read
+    val playerConnection = LocalPlayerConnection.current
+    val shuffleOn = playerConnection?.uiState?.transportState
+        ?.collectAsState()?.value?.shuffleModeEnabled == true
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -491,6 +497,7 @@ fun LibraryPlayBar(
             contentDescription = stringResource(R.string.shuffle),
             onClick = onMore,
             spinOnClick = true,
+            active = shuffleOn,
         )
     }
 }

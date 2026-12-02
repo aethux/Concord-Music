@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.ui.component.BlurDirection
 import com.mochyy.mochymusic.ui.component.BlurEffectCache
 import com.mochyy.mochymusic.ui.component.BoneColor
@@ -425,6 +427,10 @@ internal fun ArtistActions(
     /** shuffles the artist's songs, when the page has songs to shuffle */
     onShuffle: (() -> Unit)? = null,
 ) {
+    // the one shuffle: the same mode the queue page, the song menu and the notification read
+    val playerConnection = LocalPlayerConnection.current
+    val shuffleOn = playerConnection?.uiState?.transportState
+        ?.collectAsState()?.value?.shuffleModeEnabled == true
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         if (showSubscribe) {
             CircleAction(
@@ -449,6 +455,7 @@ internal fun ArtistActions(
                 icon = R.drawable.shuffle,
                 contentDescription = stringResource(R.string.shuffle),
                 onClick = onShuffle,
+                active = shuffleOn,
             )
         }
         Spacer(Modifier.width(if (showSubscribe) 4.dp else 9.dp))

@@ -682,7 +682,11 @@ fun LocalPlaylistScreen(
                     onPlayClick = {
                         if (isThisQueue) playerConnection.togglePlayPause() else play(songs)
                     },
-                    onShuffleClick = { play(songs.shuffled()) },
+                    onShuffleClick = {
+                        // the player's one shuffle: the list keeps its own order underneath
+                        playerConnection.player.shuffleModeEnabled = true
+                        play(songs)
+                    },
                     isSaved = if (savedRemote) currentPlaylist.playlist.bookmarkedAt != null else null,
                     onSaveClick = {
                         database.query { update(currentPlaylist.playlist.toggleLike()) }

@@ -73,6 +73,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -123,6 +124,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.LocalDetailAccentColor
+import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.PlaylistStyle
 import com.mochyy.mochymusic.constants.PlaylistStyleKey
@@ -1060,6 +1062,11 @@ fun PlaylistHeader(
     val useMinimal = compact || (side == null && playlistStyle == PlaylistStyle.MINIMAL)
     val useClassic = side == null && !compact && playlistStyle == PlaylistStyle.CLASSIC
 
+    // the one shuffle: lit from the player's mode, and a tap while lit turns that mode off
+    val playerConnection = LocalPlayerConnection.current
+    val shuffleOn = playerConnection?.uiState?.transportState
+        ?.collectAsState()?.value?.shuffleModeEnabled == true
+
     val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier.padding(
@@ -1121,8 +1128,15 @@ fun PlaylistHeader(
                 CircleAction(
                     icon = R.drawable.shuffle,
                     contentDescription = stringResource(R.string.shuffle),
-                    onClick = onShuffleClick,
+                    onClick = {
+                        if (shuffleOn) {
+                            playerConnection?.player?.shuffleModeEnabled = false
+                        } else {
+                            onShuffleClick()
+                        }
+                    },
                     spinOnClick = true,
+                    active = shuffleOn,
                 )
                 if (afterShuffle != null) {
                     Spacer(Modifier.width(4.dp))
@@ -1276,17 +1290,23 @@ internal fun PlayPill(isPlaying: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** the round buttons squish when pressed; shuffle gives its arrows a spin, and a changed icon pops in */
+/**
+ * the round buttons squish when pressed; shuffle gives its arrows a spin, and a changed icon pops in.
+ * [active] draws the lit shuffle glyph, for the one shuffle the player owns; other callers leave it off.
+ */
 @Composable
 internal fun CircleAction(
     icon: Int,
     contentDescription: String,
     onClick: () -> Unit,
     spinOnClick: Boolean = false,
+    active: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val spin = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // the only toggle in a CircleAction is shuffle; everything else keeps the icon it was given
+    val shownIcon = if (active && icon == R.drawable.shuffle) R.drawable.shuffle_on else icon
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1305,7 +1325,7 @@ internal fun CircleAction(
             }
     ) {
         AnimatedContent(
-            targetState = icon,
+            targetState = shownIcon,
             transitionSpec = { glyphSwap() },
             label = "circleActionIcon",
         ) { res ->

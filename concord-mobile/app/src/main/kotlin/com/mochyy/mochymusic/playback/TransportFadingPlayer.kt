@@ -17,6 +17,9 @@ class TransportFadingPlayer(
     val exoPlayer: ExoPlayer,
     private val transport: TransportTransitions,
     private val pass: AudioPass? = null,
+    // told which way the person asked, play or pause, before the fade runs: a stream failure's
+    // countdown listens for it, so a pause during the countdown is not overruled by its skip
+    private val onIntent: ((Boolean) -> Unit)? = null,
 ) : ForwardingPlayer(exoPlayer) {
 
     // the session's own listeners, told directly when the dac's volume comes or goes, since the player underneath never sees it
@@ -30,11 +33,20 @@ class TransportFadingPlayer(
         pass?.addVolumeListener(onDacVolume)
     }
 
-    override fun play() = transport.play()
+    override fun play() {
+        onIntent?.invoke(true)
+        transport.play()
+    }
 
-    override fun pause() = transport.pause()
+    override fun pause() {
+        onIntent?.invoke(false)
+        transport.pause()
+    }
 
-    override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) transport.play() else transport.pause()
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        onIntent?.invoke(playWhenReady)
+        if (playWhenReady) transport.play() else transport.pause()
+    }
 
     override fun seekToNext() = transport.skipNext()
 

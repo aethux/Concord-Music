@@ -429,6 +429,12 @@ class MusicService :
     /** A stream that failed and is counting down to a skip; null when nothing has failed. */
     val streamFailure = MutableStateFlow<StreamFailure?>(null)
     private var failureJob: Job? = null
+    // Whether the skip at the end of a failure countdown should start playing. A failure pauses the
+    // song itself, so the countdown has to remember what the person wanted: someone who pauses while
+    // it counts down means it, and the skip must not start playing over that pause. The moment the
+    // failure itself pauses the song is recorded so that pause is not mistaken for theirs.
+    private var skipShouldPlay = true
+    private var failurePausedAt = 0L
     private val isNetworkConnected = MutableStateFlow(false)
 
     private lateinit var audioQuality: com.mochyy.mochymusic.constants.AudioQuality
@@ -1783,7 +1789,8 @@ class MusicService :
             player.seekTo(nextWindowIndex, C.TIME_UNSET)
             player.prepare()
 
-            if (castConnectionHandler?.isCasting?.value != true) {
+            // the countdown may have been paused through: move on, but stay quiet
+            if (castConnectionHandler?.isCasting?.value != true && skipShouldPlay) {
                 player.play()
             }
             return
@@ -1876,10 +1883,17 @@ class MusicService :
 
         val timeoutMs = dataStore.get(StreamFailureTimeoutKey, 6).coerceIn(5, 20) * 1000L
         streamFailure.value = StreamFailure(android.os.SystemClock.elapsedRealtime(), timeoutMs)
+        // the pause just made above is this failure's, not the person's; theirs arrive later and
+        // flip this to false
+        skipShouldPlay = true
+        failurePausedAt = android.os.SystemClock.elapsedRealtime()
         failureJob = scope.launch {
             delay(timeoutMs)
             streamFailure.value = null
-            Timber.tag(TAG).d("Stream failure timed out, skipping to next track")
+            Timber.tag(TAG).d(
+                "Stream failure timed out, skipping to next track (starting it: %s)",
+                skipShouldPlay,
+            )
             skipAfterFailure()
         }
     }
@@ -1888,6 +1902,20 @@ class MusicService :
         failureJob?.cancel()
         failureJob = null
         streamFailure.value = null
+        skipShouldPlay = true
+    }
+
+    /**
+     * The person asked for sound or silence. While a failure is counting down, that stands for the
+     * skip at the end of it too: pausing the countdown must not make the next song start playing.
+     * Called from the transport's three entry points, so a pause that changes nothing (the failure
+     * already paused the song) is still heard.
+     */
+    fun noteTransportIntent(playing: Boolean) {
+        if (streamFailure.value == null) return
+        // the pause failStream makes itself arrives with the failure, not after it
+        if (android.os.SystemClock.elapsedRealtime() - failurePausedAt <= 400) return
+        skipShouldPlay = playing
     }
 
     private fun stopOnError() = failStream()
@@ -3197,6 +3225,17 @@ class MusicService :
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+
+        // a failure is counting down to a skip: a play or pause here is the person's, and decides
+        // whether that skip starts playing. The pause failStream makes itself lands within a few
+        // milliseconds of setting the failure, so it is not counted as theirs.
+        if (streamFailure.value != null) {
+            if (playWhenReady) {
+                skipShouldPlay = true
+            } else if (android.os.SystemClock.elapsedRealtime() - failurePausedAt > 400) {
+                skipShouldPlay = false
+            }
+        }
 
         if (playWhenReady && castConnectionHandler?.isCasting?.value == true) {
             player.pause()
@@ -4649,7 +4688,7 @@ class MusicService :
 
     // every player the session is handed keeps the car's lyric wrapper, a crossfade's new player used to come without it and the lyrics left the car for good
     private fun sessionPlayer(base: ExoPlayer): CarLyricsPlayer =
-        CarLyricsPlayer(TransportFadingPlayer(base, transport, audioPass)).also { carLyrics?.attach(it) }
+        CarLyricsPlayer(TransportFadingPlayer(base, transport, audioPass, ::noteTransportIntent)).also { carLyrics?.attach(it) }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = mediaSession
 
@@ -4658,6 +4697,7 @@ class MusicService :
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
                 // the app's own button goes through the transport, which rewinds a finished queue before
                 // playing; a raw player.play() left this button dead once the queue had ended
+                noteTransportIntent(!player.playWhenReady)
                 transport.togglePlayPause()
                 updateWidgetUI(player.isPlaying)
             }

@@ -600,6 +600,7 @@ class PlayerConnection(
                     castHandler.play()
                 }
             } else {
+                service.noteTransportIntent(service.player.playWhenReady.not())
                 service.transport.togglePlayPause()
             }
         } catch (e: Exception) {
@@ -613,6 +614,7 @@ class PlayerConnection(
             if (castHandler?.isCasting?.value == true) {
                 castHandler.play()
             } else {
+                service.noteTransportIntent(true)
                 service.transport.play()
             }
         } catch (e: Exception) {
@@ -626,6 +628,7 @@ class PlayerConnection(
             if (castHandler?.isCasting?.value == true) {
                 castHandler.pause()
             } else {
+                service.noteTransportIntent(false)
                 service.transport.pause()
             }
         } catch (e: Exception) {

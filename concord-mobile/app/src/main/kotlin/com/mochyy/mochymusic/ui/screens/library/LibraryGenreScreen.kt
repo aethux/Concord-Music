@@ -72,7 +72,9 @@ fun LibraryGenreScreen(navController: NavController) {
 
     fun play(start: Song?, shuffle: Boolean) {
         if (songs.isEmpty()) return
-        val ordered = if (shuffle) songs.shuffled() else songs
+        // the player's shuffle, not a pre-shuffled list
+        playerConnection.player.shuffleModeEnabled = shuffle
+        val ordered = songs
         playerConnection.playQueue(
             ListQueue(
                 title = title,

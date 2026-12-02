@@ -155,7 +155,9 @@ fun LibraryRecentlyAddedScreen(
 
     fun play(start: Song?, shuffle: Boolean) {
         if (songs.isEmpty()) return
-        val ordered = if (shuffle) songs.shuffled() else songs
+        // the player's shuffle: the page's own order stays underneath
+        playerConnection.player.shuffleModeEnabled = shuffle
+        val ordered = songs
         playerConnection.playQueue(
             ListQueue(
                 title = queueTitle,

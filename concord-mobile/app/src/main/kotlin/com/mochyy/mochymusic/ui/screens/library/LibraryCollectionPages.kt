@@ -68,9 +68,11 @@ private fun CoroutineScope.playGathered(player: PlayerConnection?, title: String
     if (player == null) return
     launch {
         val items = withContext(Dispatchers.IO) {
-            val songs = gather().distinctBy { it.id }
-            (if (shuffle) songs.shuffled() else songs).map { it.toMediaItem() }
+            gather().distinctBy { it.id }.map { it.toMediaItem() }
         }
+        // the player's own shuffle: the queue keeps its natural order underneath, so turning
+        // shuffle off gives that order back instead of leaving the mixed one behind
+        player.player.shuffleModeEnabled = shuffle
         if (items.isNotEmpty()) player.playQueue(ListQueue(title = title, items = items))
     }
 }

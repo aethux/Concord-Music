@@ -216,8 +216,10 @@ fun AppleArtistScreen(
     val avatarGone = avatarAlpha <= 0.01f
 
     fun play(list: List<Song>, shuffled: Boolean, startIndex: Int = 0) {
-        val queue = if (shuffled) list.shuffled() else list
-        if (queue.isEmpty()) return
+        // the player's shuffle, so the list keeps its own order and un-shuffling restores it
+        if (list.isEmpty()) return
+        playerConnection.player.shuffleModeEnabled = shuffled
+        val queue = list
         playerConnection.playQueue(
             ListQueue(
                 title = name,

@@ -166,7 +166,9 @@ fun ArtistItemsScreen(
 
     fun playSongs(start: SongItem? = null, shuffled: Boolean = false) {
         if (songs.isEmpty()) return
-        val list = if (shuffled) songs.shuffled() else songs
+        // the player's shuffle keeps the list's own order underneath
+        playerConnection.player.shuffleModeEnabled = shuffled
+        val list = songs
         playerConnection.playQueue(
             ListQueue(
                 title = heading,

@@ -81,8 +81,8 @@ fun ArtistSongsScreen(
 
     fun play(startIndex: Int = 0, shuffled: Boolean = false) {
         if (songs.isEmpty()) return
-        val list = if (shuffled) songs.shuffled() else songs
-        playerConnection.playQueue(ListQueue(title = title, items = list.map { it.toMediaItem() }, startIndex = startIndex))
+        playerConnection.player.shuffleModeEnabled = shuffled
+        playerConnection.playQueue(ListQueue(title = title, items = songs.map { it.toMediaItem() }, startIndex = startIndex))
     }
 
     PlaylistDetailScaffold(

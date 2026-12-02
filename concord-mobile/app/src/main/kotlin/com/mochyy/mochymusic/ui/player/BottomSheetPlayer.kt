@@ -53,7 +53,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.mochyy.mochymusic.applesync.AppleVideoReference
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.player.studio.playHoldRamp
@@ -333,8 +332,6 @@ private fun PlayerSheet(
     // the song whose chosen video is what's playing, when this player did not start it itself
     var derivedAppleSource by remember { mutableStateOf<String?>(null) }
     var appleVideoId by remember { mutableStateOf<String?>(null) }
-    // Concord: the song whose video had no YouTube match, so the picker can be opened for it
-    var pickVideoFor by remember { mutableStateOf<com.mochyy.mochymusic.models.MediaMetadata?>(null) }
     // a youtube video is playing on the cover, so the chevron offers the full video mode
     var videoShowing by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
@@ -957,78 +954,52 @@ private fun PlayerSheet(
                 }
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SLEEP_TIMER -> showSleepTimer = true
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SEE_VIDEO -> {
-                    val mediaId = trackInfo.mediaId
-                    // Concord: the label changes on `seeVideo || inAppleVideo`, but this branch
-                    // tested `isAppleSong(mediaId)` — and while a video plays the media id *is* the
-                    // YouTube id. So the button read "Stop video" and the tap ran the start branch:
-                    // it looked like the video refused to stop. Same signal as the label now.
-                    if (inAppleVideo || AppleVideoReference.isAppleSong(mediaId)) {
-                        // Concord: one button, two states — see the video, then stop it and be back on
-                        // the song's own audio
-                        if (inAppleVideo) {
-                            val songId = videoSongId
-                            appleVideoSource = null
-                            appleVideoId = null
-                            // Concord: the session is what renders the frame. Re-queueing the song
-                            // alone left it playing over the audio, so "Stop video" never stopped.
-                            com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.showing
-                                ?.let { session ->
-                                    com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions
-                                        .release(session)
-                                }
-                            appleVideoScope.launch {
-                                // Concord: clear the stored pick first. The player resolves a song's
-                                // video from that pick, so without this the surface re-acquired the
-                                // same video the moment the song was queued back — "Stop video"
-                                // looked like it did nothing.
-                                songId?.let { id ->
-                                    runCatching {
-                                        com.mochyy.mochymusic.songedit.SongEditSaver.setVideo(
-                                            database = database,
-                                            songId = id,
-                                            videoId = null,
-                                            noVideo = true,
-                                        )
-                                    }
-                                }
-                                // the video replaced the queue, so the song has to be queued back
-                                songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
-                                    playerConnection.playQueue(
-                                        ListQueue(
-                                            title = song.song.title,
-                                            items = listOf(song.toMediaItem()),
-                                        ),
-                                    )
-                                }
-                                TopToaster.show(appleVideoContext.getString(R.string.apple_video_stopped))
+                    // Concord: one button, two states. A YouTube row that is playing as a song's own
+                    // video (a hand pick, or a queue saved by an older build) is stopped here; every
+                    // other song, Apple's included, puts its official music video on the cover over
+                    // the song's own audio, which is what Mochy already does everywhere else.
+                    //
+                    // Apple songs used to take a branch of their own that queued the matched YouTube
+                    // row instead. The matcher prefers the art track for playback (it is the album
+                    // recording, MUSIC_VIDEO_TYPE_ATV), and an art track is audio: the sound switched
+                    // to YouTube and no picture was ever asked for, so "See video" looked like it
+                    // only changed where the audio comes from. The label changes on this same signal.
+                    if (inAppleVideo) {
+                        val songId = videoSongId
+                        appleVideoSource = null
+                        appleVideoId = null
+                        // Concord: the session is what renders the frame. Re-queueing the song
+                        // alone left it playing over the audio, so "Stop video" never stopped.
+                        com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.showing
+                            ?.let { session ->
+                                com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions
+                                    .release(session)
                             }
-                        } else {
-                            appleVideoScope.launch {
-                                val videoId = AppleVideoReference.youtubeIdFor(appleVideoContext, mediaId)
-                                // nothing matched: the row keeps its still, which is honest — there is
-                                // no video to show rather than a video mode drawing an empty frame
-                                if (videoId == null) {
-                                    // Timber never reaches logcat here, so every outcome is said out loud
-                                    TopToaster.show(appleVideoContext.getString(R.string.apple_video_none))
-                                    // and the person can put it right there: Mochy's own video picker
-                                    // writes the hand pick that youtubeIdFor reads next time
-                                    pickVideoFor = playerConnection.mediaMetadata.value
-                                } else {
-                                    playYouTubeVideo(playerConnection, videoId).fold(
-                                        onSuccess = { played ->
-                                            // Concord: no style change. Mochy draws a video song's picture
-                                            // in the cover of the player that is already open (the
-                                            // full-screen style stays behind Mochy's own "Full video")
-                                            appleVideoSource = mediaId
-                                            appleVideoId = played
-                                            TopToaster.show(appleVideoContext.getString(R.string.apple_video_playing))
-                                        },
-                                        onFailure = {
-                                            TopToaster.show(appleVideoContext.getString(R.string.apple_video_unreachable))
-                                        },
+                        appleVideoScope.launch {
+                            // Concord: clear the stored pick first. The player resolves a song's
+                            // video from that pick, so without this the surface re-acquired the
+                            // same video the moment the song was queued back — "Stop video"
+                            // looked like it did nothing.
+                            songId?.let { id ->
+                                runCatching {
+                                    com.mochyy.mochymusic.songedit.SongEditSaver.setVideo(
+                                        database = database,
+                                        songId = id,
+                                        videoId = null,
+                                        noVideo = true,
                                     )
                                 }
                             }
+                            // the video replaced the queue, so the song has to be queued back
+                            songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
+                                playerConnection.playQueue(
+                                    ListQueue(
+                                        title = song.song.title,
+                                        items = listOf(song.toMediaItem()),
+                                    ),
+                                )
+                            }
+                            TopToaster.show(appleVideoContext.getString(R.string.apple_video_stopped))
                         }
                     } else {
                         seeVideo = !seeVideo
@@ -1996,26 +1967,6 @@ private fun PlayerSheet(
                 },
                 onReveal = { menuReveal.floatValue = it },
                 modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        pickVideoFor?.let { song ->
-            com.mochyy.mochymusic.ui.menu.songedit.VideoPickerSheet(
-                songId = song.id,
-                title = song.title,
-                artist = song.artists.joinToString { it.name },
-                onDismiss = { pickVideoFor = null },
-                // Concord: the confirm plays. Without this the sheet closed and "See video" had to be
-                // pressed again — the pick was saved but never started.
-                onPicked = { youtubeId ->
-                    // Concord: mark it as an Apple video. Only the "See video" match path set these,
-                    // so a video started from this picker left the button saying "See video" and had
-                    // no stop at all — the log showed source=null id=null with a video playing.
-                    appleVideoSource = song.id
-                    appleVideoId = youtubeId
-                    pickVideoFor = null
-                    appleVideoScope.launch { playYouTubeVideo(playerConnection, youtubeId) }
-                },
             )
         }
 

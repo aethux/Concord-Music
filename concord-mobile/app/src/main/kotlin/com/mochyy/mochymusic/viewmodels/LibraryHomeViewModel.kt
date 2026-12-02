@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.mochyy.mochymusic.db.entities.SongEntity
 import com.mochyy.mochymusic.db.entities.SongSource
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
@@ -76,13 +77,17 @@ constructor(
 
     /**
      * Concord: the library is Apple's, and Apple's library is not "everything I have ever added to a
-     * playlist". A song that only arrived with a playlist has no place in Apple's order, so it is
-     * dropped here — the playlist that carries it still lists it, which is how Apple behaves too.
-     * YouTube and local rows are untouched: they have no Apple order to be judged by.
+     * playlist". A song that only arrived with a playlist is not in Apple's library, so it is dropped
+     * here — the playlist that carries it still lists it, which is how Apple behaves too. Membership
+     * is the row's own stamp (`isInLibrary()`), the same answer the menus and the swipe read: Apple's
+     * order is only written by the next full sync, so judging by it hid a song that had just been
+     * added until the phone refreshed.
      */
     val songs = database.songs(SongSortType.CREATE_DATE, true)
         .map { rows ->
-            rows.filterNot { it.song.source == SongSource.Apple && it.song.appleOrder == null }
+            rows.filterNot {
+                it.song.source == SongSource.Apple && !it.song.isInLibrary()
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

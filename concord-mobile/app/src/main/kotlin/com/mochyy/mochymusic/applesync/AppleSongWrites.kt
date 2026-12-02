@@ -109,7 +109,7 @@ object AppleSongWrites {
             // when the song is not there yet. Apple can hold the song already, as an upload it matched
             // to this catalogue id, and adding that id again makes a second library entry of one song
             // (the pull cannot show it: its rows are keyed by catalogue id and collapse).
-            val added = if (liked && !alreadyInLibrary(song, dao)) {
+            val added = if (liked && !alreadyInLibrary(entry.database(), song)) {
                 addToLibrary(context, tokens, dao, catalogId)
             } else {
                 false
@@ -228,7 +228,7 @@ object AppleSongWrites {
         // behind Apple (added on another device, or held as an upload matched to this catalogue id).
         // Adding the catalogue id again makes a second entry of one song, so an add of something
         // already there just makes the row say what Apple already knows.
-        if (add && alreadyInLibrary(song, dao)) {
+        if (add && alreadyInLibrary(entry.database(), song)) {
             setLocal(entry, song.id, song.liked, inLibrary = true)
             TopToaster.show(
                 text = context.getString(R.string.added_to_library),
@@ -389,14 +389,16 @@ object AppleSongWrites {
      * True when Apple already answers this song in the library. Both records are the library read's own
      * answers — the mirror row's `inLibrary` and the sidecar's `libraryId` — so nothing is assumed.
      */
-    private suspend fun alreadyInLibrary(song: SongEntity, dao: AppleSyncDao): Boolean =
-        // Concord: Apple's own answer, not our import stamp. A song that arrived with a playlist
-        // carries `inLibrary` from the import, so testing it made Add a no-op: the write was skipped
-        // as "already in the library" for songs that were never in it.
-        // the stamp only. The sidecar's libraryId is written by the library read and never cleared
-        // by a remove, so trusting it made Add a silent no-op for any song that had ever been in the
-        // library — no request, no audit row, nothing to see.
-        song.isInLibrary()
+    private suspend fun alreadyInLibrary(
+        database: com.mochyy.mochymusic.db.MusicDatabase,
+        song: SongEntity,
+    ): Boolean =
+        // Concord: the stored row's stamp, not the object the caller happened to hold. A song opened
+        // from a shelf, a search result or "more like this" is a catalogue-shaped object with no
+        // stamps on it, so testing that object said "not in the library" for songs that are in it:
+        // the like added a second library entry (its `i.…` twin) and Add looked like it did nothing.
+        // The sidecar's libraryId cannot answer this either — it is never cleared by a remove.
+        (runCatching { database.getSongById(song.id)?.song }.getOrNull() ?: song).isInLibrary()
 
     /** The epoch never changes after it is taken, so reading it once per process is enough. */
     @Volatile

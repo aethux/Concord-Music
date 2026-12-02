@@ -82,6 +82,7 @@ import com.mochyy.mochymusic.db.entities.SpeedDialItem
 import com.mochyy.mochymusic.db.entities.Playlist
 import com.mochyy.mochymusic.db.entities.PlaylistSong
 import com.mochyy.mochymusic.db.entities.Song
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.models.toMediaMetadata
 import com.mochyy.mochymusic.playback.ExoDownloadService
@@ -163,16 +164,19 @@ fun SongMenu(
 
     val isPinned by remember(database, song.id) { database.speedDialDao.isPinned(song.id) }.collectAsState(initial = false)
 
-    // the four cards at the top read live state: shuffle from the player, membership from the row
-    val shuffleOn by playerConnection.shuffleModeEnabled.collectAsState()
-    // Concord: "in the library" means Apple's library, not "we hold a row for it". A song that only
-    // arrived with a playlist has no place in Apple's order, so the menu offers Add to library, and
-    // the write below really adds it — which is what Apple's own app offers in the same spot.
-    val inLibrary = if (song.song.source == com.mochyy.mochymusic.db.entities.SongSource.Apple) {
-        song.song.appleOrder != null
-    } else {
-        song.song.inLibrary != null
+    // the four cards at the top read live state: shuffle from the player, membership and the heart
+    // from the stored row rather than from whatever object this sheet was handed. A row reached
+    // through search, a shelf or "more like this" carries no stamps of its own, so reading the object
+    // said "not in the library" and an unfilled heart for songs that are both — and tapping either
+    // then wrote a second copy (the like also adds to Apple's library when that setting is on).
+    val liveSong by produceState<com.mochyy.mochymusic.db.entities.Song?>(initialValue = null, song.id) {
+        database.song(song.id).collect { value = it }
     }
+    val live: com.mochyy.mochymusic.db.entities.SongEntity = liveSong?.song ?: song.song
+    val shuffleOn by playerConnection.shuffleModeEnabled.collectAsState()
+    // Concord: "in the library" means Apple's library, not "we hold a row for it", and the stamp is
+    // the one answer every other surface reads (`isInLibrary()`), so the menu and the swipe agree.
+    val inLibrary = live.isInLibrary()
     val toggleLibrary: () -> Unit = {
         if (song.id.startsWith("AM_")) {
             // an Apple row changes membership on Apple, never through a YouTube feedback token
@@ -181,12 +185,12 @@ fun SongMenu(
             // "rememberCoroutineScope left the composition" and nothing reached Apple. So it runs on
             // a scope that belongs to the process, like the swipe action already does.
             com.mochyy.mochymusic.ui.component.AppleWriteScope.launch {
-                AppleSongWrites.setLibrary(context, song.song, add = !inLibrary)
+                AppleSongWrites.setLibrary(context, live, add = !inLibrary)
             }
         } else {
-            val token = if (inLibrary) song.song.libraryRemoveToken else song.song.libraryAddToken
+            val token = if (inLibrary) live.libraryRemoveToken else live.libraryAddToken
             token?.let { feedback -> coroutineScope.launch { YouTube.feedback(listOf(feedback)) } }
-            database.query { update(song.song.toggleLibrary()) }
+            database.query { update(live.toggleLibrary()) }
         }
     }
 
@@ -352,18 +356,18 @@ fun SongMenu(
         subtitle = song.artists.joinToString(", ") { it.name },
         trailing = {
             SheetHeaderButton(
-                icon = if (song.song.liked) R.drawable.favorite else R.drawable.favorite_border,
-                tint = if (song.song.liked) MaterialTheme.colorScheme.error else Color.White,
+                icon = if (live.liked) R.drawable.favorite else R.drawable.favorite_border,
+                tint = if (live.liked) MaterialTheme.colorScheme.error else Color.White,
                 onClick = {
                     if (song.id.startsWith("AM_")) {
                         // an Apple row is loved on Apple — the same write the player's heart makes.
-                        // The sheet reads the song from its own flow, so the icon flips when Apple's
-                        // read-back lands and the row changes; a YouTube call is never made.
+                        // It is handed the stored row, so a song already in the library does not get
+                        // a second library entry from the "love adds to library" setting.
                         coroutineScope.launch {
-                            AppleSongWrites.pushLike(context, song.song, !song.song.liked)
+                            AppleSongWrites.pushLike(context, live, !live.liked)
                         }
                     } else {
-                        val s = song.song.toggleLike()
+                        val s = live.toggleLike()
                         database.query {
                             update(s)
                         }

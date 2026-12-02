@@ -12,6 +12,8 @@ import android.content.Intent
 
 class SyncProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        AppleSyncService.start(context, light = intent.getBooleanExtra("light", false))
+        // one refresh now: the songs, then the playlists behind them. The old "light" extra is
+        // ignored rather than honoured, so a probe can no longer leave the playlists stale.
+        AppleSyncService.start(context)
     }
 }

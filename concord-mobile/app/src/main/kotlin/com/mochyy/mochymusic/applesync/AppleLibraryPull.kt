@@ -18,12 +18,6 @@ import com.mochyy.mochymusic.applesync.db.AppleSyncDao
 class AppleLibraryPull(
     private val dao: AppleSyncDao,
     private val tokens: AppleTokens,
-    /**
-     * A light read is the pull gesture's: the songs and their favourites, and nothing else. The
-     * playlists are 25 more requests and their rows are not touched by a refresh of the list itself,
-     * the way Cider's library refresh leaves the playlist pages to their own cache.
-     */
-    private val light: Boolean = false,
     private val timing: PageTiming? = null,
 ) {
 
@@ -99,18 +93,14 @@ class AppleLibraryPull(
 
             AppleSyncStatus.update(phase = "Reading your playlists…", songs = rows.size, totalSongs = rows.size)
             var remotePlaylists: List<RemotePlaylist> = emptyList()
-            val playlists = if (light) {
-                emptyList()
-            } else {
-                client.playlists { read ->
-                    AppleSyncStatus.update(
-                        phase = "Reading your playlists…",
-                        songs = rows.size,
-                        playlists = read,
-                        totalSongs = rows.size,
-                    )
-                }.also { remotePlaylists = it }
-            }
+            val playlists = client.playlists { read ->
+                AppleSyncStatus.update(
+                    phase = "Reading your playlists…",
+                    songs = rows.size,
+                    playlists = read,
+                    totalSongs = rows.size,
+                )
+            }.also { remotePlaylists = it }
             AppleSyncStatus.update(
                 phase = "Saving ${playlists.size} playlists…",
                 songs = rows.size,

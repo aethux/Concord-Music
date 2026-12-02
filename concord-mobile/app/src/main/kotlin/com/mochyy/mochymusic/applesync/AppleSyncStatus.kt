@@ -32,6 +32,13 @@ object AppleSyncStatus {
                 if (total <= 0) return null
                 return ((songs + playlists).toFloat() / total).coerceIn(0f, 1f)
             }
+
+        /**
+         * The spinner is over but work is still running: the playlists after the songs. The card
+         * clears with the songs, the playlists keep landing behind it, and the notification keeps
+         * saying which phase it is on.
+         */
+        val inBackground: Boolean get() = !running && phase.isNotBlank()
     }
 
     var progress by mutableStateOf(Progress())

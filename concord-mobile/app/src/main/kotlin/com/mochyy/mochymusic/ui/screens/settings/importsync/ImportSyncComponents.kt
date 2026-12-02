@@ -90,6 +90,20 @@ fun ImportInfoCard(
  */
 @Composable
 fun AppleSyncCaption(progress: com.mochyy.mochymusic.applesync.AppleSyncStatus.Progress) {
+    // the spinner is over but the playlists are still landing: the phase is the honest line there,
+    // because the counts below belong to the songs that already finished
+    if (progress.inBackground) {
+        Text(
+            text = progress.phase,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 14.dp),
+        )
+        return
+    }
     val songs = progress.totalSongs > 0
     val lists = progress.totalPlaylists > 0
     if (!songs && !lists) return

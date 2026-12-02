@@ -129,7 +129,7 @@ fun <T> LibraryEntityListScreen(
             bottomInset = bottomInset,
             trailing = trailing,
             isRefreshing = appleSync.running,
-            onRefresh = { AppleSyncService.start(context, light = true) },
+            onRefresh = { AppleSyncService.start(context) },
         ) {
             item(key = "top_rule") {
                 LibraryRule()

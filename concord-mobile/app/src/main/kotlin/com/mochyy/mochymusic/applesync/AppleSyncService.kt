@@ -37,14 +37,16 @@ class AppleSyncService : Service() {
         private const val CHANNEL_ID = "apple_sync"
         private const val NOTIFICATION_ID = 4211
 
-        /** Starts the refresh in the service, or does nothing if one is already running. */
-        fun start(context: Context, light: Boolean = false) {
-            val intent = Intent(context, AppleSyncService::class.java).putExtra(EXTRA_LIGHT, light)
+        /**
+         * Starts the refresh in the service, or does nothing if one is already running.
+         *
+         * One refresh and one only: it reads the library and then its playlists, and the playlists
+         * carry on after the spinner clears.
+         */
+        fun start(context: Context) {
+            val intent = Intent(context, AppleSyncService::class.java)
             ContextCompat.startForegroundService(context, intent)
         }
-
-        /** A light refresh is the library and its favourites only — what the pull gesture asks for. */
-        private const val EXTRA_LIGHT = "light"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -59,9 +61,8 @@ class AppleSyncService : Service() {
 
         // something is already syncing: report on that one rather than start a second
         if (job?.isActive != true) {
-            val light = intent?.getBooleanExtra(EXTRA_LIGHT, false) ?: false
             job = scope.launch {
-                runCatching { AppleSyncFlow.run(applicationContext, light = light) }
+                runCatching { AppleSyncFlow.run(applicationContext) }
                     .onFailure {
                         // a 401 here is a lapsed session, not a broken library: say so on the page
                         AppleSession.onFailure(it)

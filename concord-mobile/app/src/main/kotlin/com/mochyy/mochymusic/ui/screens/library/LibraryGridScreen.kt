@@ -116,7 +116,7 @@ fun LibraryGridScreen(
         bottomInset = bottomInset,
         modifier = modifier,
         isRefreshing = appleSync.running,
-        onRefresh = { AppleSyncService.start(context, light = true) },
+        onRefresh = { AppleSyncService.start(context) },
     ) {
         item(key = "rule") {
             LibraryRule()

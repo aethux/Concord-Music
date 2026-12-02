@@ -59,7 +59,6 @@ object AppleSyncFlow {
      */
     suspend fun run(
         context: Context,
-        light: Boolean = false,
         onPlaylistProgress: (Int, Int) -> Unit = { _, _ -> },
     ): Summary =
         withContext(Dispatchers.IO) {
@@ -105,7 +104,7 @@ object AppleSyncFlow {
             AppleSyncStatus.start("Reading Apple's library…")
             val pullTiming = PageTiming()
             val pulled = timed("library pull") {
-                AppleLibraryPull(dao, entry.tokens(), light = light, timing = pullTiming).run()
+                AppleLibraryPull(dao, entry.tokens(), timing = pullTiming).run()
             }
             // the split that decides whether the pull is the network or this phone's parsing
             phases["pull fetch"] = pullTiming.fetchMs.get()
@@ -117,41 +116,13 @@ object AppleSyncFlow {
                     .run(pulled.remote, pulled.rated)
             }
 
-            // A light refresh is the library and its favourites, nothing else: the pull-to-refresh
-            // gesture. Reading 25 playlists and their 1,000 songs made the whole thing take a
-            // minute (measured 1m 4s), where the library read alone is a handful of pages.
-            val playlists = if (light) {
-                null
-            } else {
-                // the playlists come with it, so one refresh leaves nothing behind - and it says so,
-                // because a silent third phase looked like a stuck refresh
-                AppleSyncStatus.start("Importing playlists…")
-                timed("playlists") {
-                    runCatching {
-                        // the list was already read by the pull: asking Apple for it twice was a
-                        // whole extra round trip on every full refresh
-                        ApplePlaylistImport.run(
-                            context.applicationContext,
-                            onPlaylistProgress,
-                            remotes = pulled.remotePlaylists,
-                        )
-                    }
-                        // a swallowed failure here is a refresh that silently does no playlists, which
-                        // is exactly the shape of the old "silent third phase"
-                        .onFailure { Timber.tag("AppleSync").w(it, "playlist import failed") }
-                        .getOrNull()
-                }
-            }
-
-            // an artist Apple gives no picture for still gets a cover: the first of its library
-            // songs, the one Apple's own lists show. After the playlists, because that import can
-            // still create an artist row of its own.
-            timed("artist covers") { runCatching { entry.database().fillArtistCoversFromSongs() } }
-
             // Apple is the library of record: a song it no longer lists leaves this library on the
             // same refresh. Both id dialects go in: an upload has no catalogue id, and its row here
             // is keyed by the library one (`AM_i.…`), so passing catalogue ids alone marked every
             // upload gone. Nothing is deleted — the row, its history and any downloaded file stay.
+            //
+            // Before the finish line rather than after: "3 songs left your library" belongs to the
+            // songs, and the playlists that follow must not hold it back.
             val left = timed("removals") {
                 runCatching {
                     AppleRemoved.prune(
@@ -162,13 +133,47 @@ object AppleSyncFlow {
                 }.getOrDefault(0)
             }
 
+            // The library is done, so the spinner stops here and the card says what the songs did.
+            // The playlists keep going after this line — reading 25 of them and their 1,000 songs is
+            // a minute of work (measured 1m 4s) and holding the spinner for it made every refresh
+            // look stuck. `phase` stays filled, which is how a screen knows work is still going on
+            // behind a finished card; the rows appear as each playlist lands.
+            AppleSyncStatus.finish(describe(songs, null, left, 0, System.currentTimeMillis() - startedAt))
+            AppleSyncStatus.update(phase = "Importing playlists…")
+
+            val playlists = timed("playlists") {
+                runCatching {
+                    // the list was already read by the pull: asking Apple for it twice was a
+                    // whole extra round trip on every full refresh
+                    ApplePlaylistImport.run(
+                        context.applicationContext,
+                        onPlaylistProgress,
+                        remotes = pulled.remotePlaylists,
+                    )
+                }
+                    // a swallowed failure here is a refresh that silently does no playlists, which
+                    // is exactly the shape of the old "silent third phase"
+                    .onFailure { Timber.tag("AppleSync").w(it, "playlist import failed") }
+                    .getOrNull()
+            }
+            if (playlists == null) {
+                // the sentence already went out with the songs; say the playlist half failed rather
+                // than leaving the notification on "Importing playlists…" for ever
+                Timber.tag("AppleSync").w("playlists did not import this run")
+            }
+
+            // an artist Apple gives no picture for still gets a cover: the first of its library
+            // songs, the one Apple's own lists show. After the playlists, because that import can
+            // still create an artist row of its own.
+            timed("artist covers") { runCatching { entry.database().fillArtistCoversFromSongs() } }
+
             // Apple wins a duplicate, so the refresh itself folds any it can find instead of leaving
             // that until someone opens the review screen. Capped, and never fatal to the refresh.
             // Only when there is something to fold: a refresh that added nothing and left no song
             // waiting has nothing for this pass to do, and it is the one phase that searches YouTube.
             val waiting = runCatching { dao.state(KEY_UNMATCHED)?.toIntOrNull() ?: 0 }.getOrDefault(0)
-            if (!light && (songs.added > 0 || waiting > 0)) {
-                AppleSyncStatus.start("Matching what Apple has…")
+            if (songs.added > 0 || waiting > 0) {
+                AppleSyncStatus.update(phase = "Matching what Apple has…")
                 timed("reconcile") { runCatching { AppleReconcile.run(context.applicationContext, limit = 10) } }
             }
 
@@ -181,8 +186,9 @@ object AppleSyncFlow {
 
             val tookMs = System.currentTimeMillis() - startedAt
             val message = describe(songs, playlists, left, mergedArtists, tookMs)
-            record(dao, message, phases, light)
-            // the card and the notification finish with the same sentence
+            record(dao, message, phases)
+            // the card and the notification finish with the same sentence, now with the playlists
+            // in it as well
             AppleSyncStatus.update(phase = "Done")
             AppleSyncStatus.finish(message)
 
@@ -248,7 +254,6 @@ object AppleSyncFlow {
         dao: com.mochyy.mochymusic.applesync.db.AppleSyncDao,
         message: String,
         phases: Map<String, Long> = emptyMap(),
-        light: Boolean = false,
     ) {
         runCatching {
             dao.saveState(AppleStateEntity(KEY_LAST_SYNC_AT, System.currentTimeMillis().toString()))
@@ -259,10 +264,7 @@ object AppleSyncFlow {
                 dao.saveState(
                     AppleStateEntity(
                         KEY_LAST_SYNC_TIMINGS,
-                        // which kind of run this was, first: a light refresh skips playlists entirely,
-                        // and without this a missing phase cannot be told from a broken one
-                        (if (light) "light, " else "full, ") +
-                            phases.entries.joinToString(", ") { (name, ms) -> "$name=${ms}ms" },
+                        phases.entries.joinToString(", ") { (name, ms) -> "$name=${ms}ms" },
                     ),
                 )
             }

@@ -162,11 +162,12 @@ fun LibraryHomeScreen(
             },
             bottomInset = bottomInset,
             isRefreshing = appleSync.running,
-            onRefresh = { AppleSyncService.start(context, light = true) },
+            onRefresh = { AppleSyncService.start(context) },
         ) {
             // Concord: the refresh is a read of the library, so the page says how far it has got
             // rather than spinning: one page of songs is 100 rows, and the total comes with the first
-            if (appleSync.running) {
+            // — and it keeps saying it while the playlists land behind the finished spinner
+            if (appleSync.running || appleSync.inBackground) {
                 item(key = "apple_sync_progress") { AppleSyncCaption(progress = appleSync) }
             }
             item(key = "tabs") {

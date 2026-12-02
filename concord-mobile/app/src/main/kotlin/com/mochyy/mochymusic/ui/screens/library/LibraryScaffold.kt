@@ -64,16 +64,17 @@ import com.music.innertube.models.SongItem
 import com.music.innertube.models.YTItem
 
 /**
- * The library's own pull: the light Apple read, the same one the settings button starts. Every
+ * The library's own pull: the Apple read, the same one the settings button starts. Every
  * library page passes this down to its scaffold, so "refresh" means the library there and the page's
- * own subject everywhere else.
+ * own subject everywhere else. It reads the songs and then the playlists; the spinner clears with the
+ * songs and the playlists keep landing behind it.
  */
 @Composable
 fun rememberLibraryRefresh(): Pair<Boolean, () -> Unit> {
     val running = AppleSyncStatus.progress.running
     val context = LocalContext.current
     val refresh = remember(context) {
-        { AppleSyncService.start(context, light = true) }
+        { AppleSyncService.start(context) }
     }
     return running to refresh
 }

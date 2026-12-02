@@ -250,6 +250,17 @@ object AppleSongWrites {
             return false
         }
 
+        // Concord: a removal leaves the library in the same frame it is asked for, not when Apple
+        // answers. Without this the row sat there for the round trip; worse, the sync every app open
+        // starts still holds the library read it took before the delete, and its import stamped the
+        // song straight back — the row left and came back until the next refresh. The row is marked
+        // so that import leaves it alone, and it is put back here if Apple refuses.
+        val before = if (add) null else runCatching { entry.database().getSongById(song.id)?.song }.getOrNull()
+        if (!add) {
+            AppleLocalRemovals.mark(song.id)
+            setLocal(entry, song.id, song.liked, inLibrary = false)
+        }
+
         return try {
             val answer =
                 if (add) {
@@ -269,6 +280,7 @@ object AppleSongWrites {
                 ),
             )
             if (!ok) {
+                if (!add) rollBackRemoval(entry, song.id, before)
                 TopToaster.error(
                     context.getString(
                         if (answer.status == 401) R.string.apple_write_signed_out else R.string.apple_library_failed,
@@ -276,6 +288,7 @@ object AppleSongWrites {
                 )
                 return false
             }
+            if (add) AppleLocalRemovals.clear(song.id)
             setLocal(entry, song.id, song.liked, inLibrary = add)
             // Mochy's own library toast, the same one the swipe shows
             TopToaster.show(
@@ -285,6 +298,7 @@ object AppleSongWrites {
             )
             true
         } catch (e: Exception) {
+            if (!add) rollBackRemoval(entry, song.id, before)
             dao.audit(audit(write.name, catalogId, "ERROR", reason = e.message))
             TopToaster.error(
                 context.getString(
@@ -325,6 +339,8 @@ object AppleSongWrites {
                     httpStatus = answer.status,
                 ),
             )
+            // it is back in the library on Apple's side: a removal still marked here must not hide it
+            if (ok) AppleLocalRemovals.clear("AM_$catalogId")
             ok
         } catch (e: Exception) {
             dao.audit(audit(AppleWrite.ADD_TO_LIBRARY.name, catalogId, "ERROR", reason = e.message))
@@ -436,6 +452,25 @@ object AppleSongWrites {
         )
         if (flipped != row) database.query { update(flipped) }
         return true
+    }
+
+    /**
+     * Concord: put a row back after a removal Apple refused.
+     *
+     * Only undoes our own optimistic write: if something else has already stamped the row into the
+     * library in the meantime, it is left alone. The marker goes with it, so the next import is free
+     * to treat Apple's answer as the truth again.
+     */
+    private suspend fun rollBackRemoval(
+        entry: AppleSongWritesEntryPoint,
+        songId: String,
+        before: SongEntity?,
+    ) {
+        AppleLocalRemovals.clear(songId)
+        val database = entry.database()
+        val row = runCatching { database.getSongById(songId)?.song }.getOrNull() ?: return
+        if (row.inLibrary != null) return
+        database.query { update(row.copy(inLibrary = before?.inLibrary ?: LocalDateTime.now())) }
     }
 
     // ---- the budget and the wire ----------------------------------------------------------------

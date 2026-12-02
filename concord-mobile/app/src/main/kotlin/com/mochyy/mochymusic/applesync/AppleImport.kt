@@ -289,7 +289,9 @@ class AppleImport(
                 // it came back from Apple: the chosen recording goes back into the library
                 runCatching {
                     val row = database.getSongById(mapped.songId)?.song
-                    if (row != null && row.inLibrary == null) {
+                    // Concord: a row the person just took out of the library stays out, whatever
+                    // this read still says — the read can be older than the delete.
+                    if (row != null && row.inLibrary == null && !AppleLocalRemovals.isPending(mapped.songId)) {
                         database.query { update(row.copy(inLibrary = LocalDateTime.now())) }
                     }
                 }
@@ -303,7 +305,8 @@ class AppleImport(
                 // pass for every song — doing it here as well cost a read per song per sync:
                 // library import went from ~1.5s to 14s)
                 // a song a playlist brought in becomes a library song the moment Apple's library has it
-                if (songId in outsideLibrary) {
+                // Concord: unless the person has just taken it out — see AppleLocalRemovals.
+                if (songId in outsideLibrary && !AppleLocalRemovals.isPending(songId)) {
                     runCatching {
                         database.getSongById(songId)?.song?.let { row ->
                             if (row.inLibrary == null) {
@@ -527,6 +530,9 @@ class AppleImport(
         val placed = songs.mapNotNull { song ->
             song.appleOrder?.let { order -> "AM_${song.catalogId ?: song.libraryId}" to order }
         }
+            // Concord: a read that still lists a song the person has just removed must not put its
+            // place (and then its library stamp) back. The marker ages out on its own.
+            .filterNot { (id, _) -> AppleLocalRemovals.isPending(id) }
         if (placed.isEmpty()) return
         runCatching {
             database.withTransaction {

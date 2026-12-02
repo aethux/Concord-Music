@@ -82,6 +82,7 @@ import com.mochyy.mochymusic.LocalDownloadUtil
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.db.entities.SongEntity
+import com.mochyy.mochymusic.db.entities.isInLibrary
 import com.mochyy.mochymusic.extensions.metadata
 import com.mochyy.mochymusic.importer.ImportSource
 import com.mochyy.mochymusic.models.toMediaMetadata
@@ -577,11 +578,10 @@ fun librarySwipeAction(song: SongEntity): SwipeAction {
         database.song(song.id).map { it?.song }.distinctUntilChanged()
     }.collectAsState(initial = null)
     val real = stored ?: song
-    val inLibrary = if (real.source == com.mochyy.mochymusic.db.entities.SongSource.Apple) {
-        real.appleOrder != null
-    } else {
-        real.inLibrary != null
-    }
+    // Concord: the stamp is the one answer, the same isInLibrary() every other surface reads. The
+    // Apple order alone lags a write — a row taken out of the library kept its place until the next
+    // pull, so the swipe went on offering Remove for a song that was already out.
+    val inLibrary = real.isInLibrary()
     return SwipeAction(
         icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,
         color = SwipeSaveColor,
@@ -640,15 +640,7 @@ fun librarySwipeAction(song: SongItem): SwipeAction {
     val context = LocalContext.current
     val database = LocalDatabase.current
     val inLibrary by remember(song.id) {
-        database.song(song.id).map { row ->
-            val entity = row?.song
-            when {
-                entity == null -> false
-                entity.source == com.mochyy.mochymusic.db.entities.SongSource.Apple ->
-                    entity.appleOrder != null
-                else -> entity.inLibrary != null
-            }
-        }.distinctUntilChanged()
+        database.song(song.id).map { row -> row?.song?.isInLibrary() ?: false }.distinctUntilChanged()
     }.collectAsState(initial = false)
     return SwipeAction(
         icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,

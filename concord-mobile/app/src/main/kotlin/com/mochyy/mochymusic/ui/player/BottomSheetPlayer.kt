@@ -1888,9 +1888,17 @@ private fun PlayerSheet(
                 } else {
                     menuLayout.slots
                 }
+                // the queue page's own button column draws shuffle for the skin in use (a
+                // SkinElements.ButtonKind.Shuffle control), so the menu's copy steps aside while
+                // that page is open: one shuffle on the screen, in the column's own place.
+                val visible = if (showQueue) {
+                    set.filterNot { it == com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SHUFFLE }
+                } else {
+                    set
+                }
                 // with a youtube video on the cover, the full video mode goes on top unless it's already one of the four
                 val fullVideo = com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.FULL_VIDEO
-                val withVideo = if (videoShowing && fullVideo !in set) listOf(fullVideo) + set else set
+                val withVideo = if (videoShowing && fullVideo !in visible) listOf(fullVideo) + visible else visible
                 // the turntable's rotate button sits last, the way the other styles keep theirs at the end
                 if (isTurntable && styleCanTurn) withVideo + com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.ROTATE else withVideo
             },

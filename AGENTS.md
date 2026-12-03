@@ -152,3 +152,13 @@ the captured responses to check a claim against.
 Cider is **not open source**. What that folder records is observed behaviour and request shapes. No
 Cider code, bundle, asset, string or theme is copied into this repo: re-implement in Concord's own
 code, and when a behaviour is unclear, probe it instead of guessing.
+
+---
+
+## Working with the maintainer (added 2026-12-03)
+
+- **Never assume anything. Ask questions before making any changes.** If a request is ambiguous, has
+  more than one reasonable shape, or would change behaviour the person did not name, stop and ask.
+  Do not pick a default and proceed, even when the default looks obvious.
+- When a job is done, say what was changed, what was tested and on which device, and what is still
+  open. Wait for a yes before committing, as the rules above already say.

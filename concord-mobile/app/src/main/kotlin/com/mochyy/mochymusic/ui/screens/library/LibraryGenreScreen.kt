@@ -122,6 +122,8 @@ fun LibraryGenreScreen(navController: NavController) {
                 PlaylistTrackRow(
                     thumbnailUrl = song.song.thumbnailUrl,
                     songId = song.id,
+                    favourite = song.song.liked,
+                    libraryMark = false,
                     title = song.song.title,
                     subtitle = listOfNotNull(
                         song.artists.joinToString { it.name }.ifBlank { null },

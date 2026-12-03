@@ -101,6 +101,7 @@ fun AppleArtistSongsScreen(
             val active = song.id == mediaMetadata?.id
             PlaylistTrackRow(
                 thumbnailUrl = song.song.thumbnailUrl,
+                favourite = song.song.liked,
                 title = song.song.title,
                 subtitle = listOfNotNull(
                     song.artists.joinToString { it.name }.takeIf { it.isNotBlank() },

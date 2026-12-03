@@ -387,6 +387,11 @@ fun PopupSheetHost(
                 PopupSheetStack(state = active)
             }
         }
+
+        // a favourite tapped inside a sheet bursts here, above the sheet it came from
+        com.mochyy.mochymusic.ui.player.LikeBurstOverlay(
+            state = com.mochyy.mochymusic.ui.player.AppLikeBurst.state,
+        )
     }
 }
 

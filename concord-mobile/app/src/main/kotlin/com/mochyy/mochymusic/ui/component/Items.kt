@@ -378,13 +378,17 @@ fun SongListItem(
     showDownloadIcon: Boolean = true,
     downloadState: Int? = null,
     badges: @Composable RowScope.() -> Unit = {
-        if (showLikedIcon && song.song.liked) {
+        // the stored row, not the copy handed in: a search result is built from an API answer and
+        // says liked = false even when the library has the song favourited
+        val liked = rememberLiked(song.song)
+        if (showLikedIcon && liked) {
             Icon.Favorite()
         }
         if (song.song.explicit) {
             Icon.Explicit()
         }
-        if (showInLibraryIcon && rememberInLibrary(song.song)) {
+        // one mark, not two: a favourite's heart replaces the in-library tick
+        if (showInLibraryIcon && !(showLikedIcon && liked) && rememberInLibrary(song.song)) {
             Icon.Library()
         }
         if (showDownloadIcon) {
@@ -464,10 +468,11 @@ fun SongGridItem(
     showDownloadIcon: Boolean = true,
     downloadState: Int? = null,
     badges: @Composable RowScope.() -> Unit = {
-        if (showLikedIcon && song.song.liked) {
+        val liked = rememberLiked(song.song)
+        if (showLikedIcon && liked) {
             Icon.Favorite()
         }
-        if (showInLibraryIcon && rememberInLibrary(song.song)) {
+        if (showInLibraryIcon && !(showLikedIcon && liked) && rememberInLibrary(song.song)) {
             Icon.Library()
         }
         if (showDownloadIcon) {
@@ -1588,6 +1593,18 @@ fun LikedSongsThumbnail(
  * object itself always said "not in the library" — the tick never appeared after an add. This reads
  * the stored row and follows it as it changes.
  */
+/** The stored favourite flag, the same read as [rememberInLibrary] and for the same reason. */
+@Composable
+private fun rememberLiked(song: com.mochyy.mochymusic.db.entities.SongEntity): Boolean {
+    val database = LocalDatabase.current
+    val stored by remember(song.id) {
+        database.song(song.id)
+            .map { row -> row?.song?.liked == true }
+            .distinctUntilChanged()
+    }.collectAsState(initial = song.liked)
+    return stored
+}
+
 @Composable
 private fun rememberInLibrary(song: com.mochyy.mochymusic.db.entities.SongEntity): Boolean {
     val database = LocalDatabase.current

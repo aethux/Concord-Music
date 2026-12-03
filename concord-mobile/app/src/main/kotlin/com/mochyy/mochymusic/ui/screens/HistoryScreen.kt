@@ -147,6 +147,7 @@ fun HistoryScreen(
                     PlaylistTrackRow(
                         thumbnailUrl = song.song.thumbnailUrl,
                         songId = song.id,
+                        favourite = song.song.liked,
                         title = song.song.title,
                         subtitle = "${song.artists.joinToString { it.name }} • ${makeTimeString(song.song.duration * 1000L)}",
                         isActive = active,

@@ -100,6 +100,8 @@ import com.mochyy.mochymusic.ui.component.SheetDownloadCard
 import com.mochyy.mochymusic.ui.component.SheetHeaderGap
 import com.mochyy.mochymusic.ui.component.SheetHeader
 import com.mochyy.mochymusic.ui.component.SheetHeaderButton
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.mochyy.mochymusic.ui.component.SongListItem
 import com.mochyy.mochymusic.ui.menu.songedit.SongEditSheet
 import com.mochyy.mochymusic.utils.listItemShape
@@ -150,6 +152,9 @@ fun SongMenu(
         downloadUtil.getDownload(originalSong.id)
     }.collectAsState(initial = null)
     val coroutineScope = rememberCoroutineScope()
+    // the app-wide heart burst, drawn above every sheet
+    val likeBurst = com.mochyy.mochymusic.ui.player.AppLikeBurst.state
+    var heartCenter by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val syncUtils = LocalSyncUtils.current
     val scope = rememberCoroutineScope()
     var refetchIconDegree by remember { mutableFloatStateOf(0f) }
@@ -355,10 +360,17 @@ fun SongMenu(
         title = song.song.title,
         subtitle = song.artists.joinToString(", ") { it.name },
         trailing = {
+            androidx.compose.foundation.layout.Box(
+                modifier = androidx.compose.ui.Modifier.onGloballyPositioned { coords ->
+                    heartCenter = coords.boundsInRoot().center
+                },
+            ) {
             SheetHeaderButton(
                 icon = if (live.liked) R.drawable.favorite else R.drawable.favorite_border,
                 tint = if (live.liked) MaterialTheme.colorScheme.error else Color.White,
                 onClick = {
+                    // a heart from the button, the same burst the player plays
+                    likeBurst.burstFrom(heartCenter)
                     if (song.id.startsWith("AM_")) {
                         // an Apple row is loved on Apple — the same write the player's heart makes.
                         // It is handed the stored row, so a song already in the library does not get
@@ -375,6 +387,7 @@ fun SongMenu(
                     }
                 },
             )
+            }
         },
     )
 

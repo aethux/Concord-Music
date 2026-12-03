@@ -118,6 +118,8 @@ data class CollectionEntry(
     val sharedElementKey: String? = null,
     // playlists only: more than one person can edit it, marked on the card and the row
     val collaborative: Boolean = false,
+    // artists only: Apple's favourite, so a loved artist is marked wherever the list is drawn
+    val favourite: Boolean = false,
 )
 
 /** A folder on a collection page: its own header, expanding in place to show what Apple put in it. */
@@ -402,10 +404,18 @@ fun <T> LibraryCollectionPage(
                 coverShape = if (roundCovers) CircleShape else TrackShape,
                 coverModifier = entry.sharedElementKey?.let { Modifier.containerTransformSource(it, cornerRadius = 9.dp) } ?: Modifier,
                 songId = entry.songId,
-                badge = if (entry.collaborative) {
-                    { CollaborativeMark(modifier = Modifier.padding(end = 6.dp), chip = false) }
-                } else {
-                    null
+                badge = when {
+                    entry.collaborative && entry.favourite -> {
+                        {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CollaborativeMark(modifier = Modifier.padding(end = 6.dp), chip = false)
+                                ArtistFavouriteMark()
+                            }
+                        }
+                    }
+                    entry.collaborative -> { { CollaborativeMark(modifier = Modifier.padding(end = 6.dp), chip = false) } }
+                    entry.favourite -> { { ArtistFavouriteMark() } }
+                    else -> null
                 },
             )
         }
@@ -658,6 +668,9 @@ internal fun CollectionTile(
                         .padding(6.dp),
                 )
             }
+            if (entry.favourite) {
+                ArtistFavouriteMark(chip = true, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -676,6 +689,37 @@ internal fun CollectionTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** The mark a favourited artist wears: a heart in the corner of the photo, or before the menu. */
+@Composable
+internal fun ArtistFavouriteMark(
+    chip: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (!chip) {
+        Icon(
+            painter = painterResource(R.drawable.favorite),
+            contentDescription = stringResource(R.string.favourite),
+            tint = MaterialTheme.colorScheme.error,
+            modifier = modifier.size(16.dp).padding(end = 6.dp),
+        )
+        return
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.favorite),
+            contentDescription = stringResource(R.string.favourite),
+            tint = Color.White,
+            modifier = Modifier.size(12.dp),
+        )
     }
 }
 

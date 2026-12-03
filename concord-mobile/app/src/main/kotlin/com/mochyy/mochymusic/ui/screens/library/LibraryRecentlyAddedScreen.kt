@@ -214,6 +214,8 @@ fun LibraryRecentlyAddedScreen(
                     PlaylistTrackRow(
                         thumbnailUrl = row.song.song.thumbnailUrl,
                         songId = row.song.id,
+                        favourite = row.song.song.liked,
+                        libraryMark = false,
                         title = row.song.song.title,
                         subtitle = row.subtitle,
                         isActive = active,

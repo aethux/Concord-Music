@@ -805,6 +805,11 @@ private fun AppleResultRow(
     /** the dots, and the long press that opens the same sheet: only a song has a song menu */
     onMenu: (() -> Unit)? = null,
 ) {
+    val favourite = if (item.kind == AppleSearchItem.Kind.Song) {
+        com.mochyy.mochymusic.ui.component.rememberStoredSongMarks("AM_${item.id}").first
+    } else {
+        false
+    }
     val row: @Composable () -> Unit = {
         SearchResultRow(
             title = item.title,
@@ -814,6 +819,7 @@ private fun AppleResultRow(
             isActive = isActive,
             circle = item.kind == AppleSearchItem.Kind.Artist,
             inLibrary = owned,
+            favourite = favourite,
             horizontalPadding = horizontalPadding,
             onLongClick = onMenu,
             onMenu = onMenu,
@@ -916,12 +922,16 @@ private fun LazyListScope.localRows(
         key = { "local_${it.id}" },
         contentType = { "localRow" },
     ) { item ->
+        val songId = (item as? Song)?.id
+        val marks = com.mochyy.mochymusic.ui.component.rememberStoredSongMarks(songId)
         SearchResultRow(
             title = item.title,
             subtitle = localSubtitle(item),
             artworkUrl = item.thumbnailUrl,
             onClick = { onOpen(item) },
             circle = item is Artist,
+            inLibrary = item is Song && marks.second,
+            favourite = item is Song && marks.first,
         )
     }
     item(key = "local_gap") { Spacer(modifier = Modifier.height(SectionSpacing)) }

@@ -850,6 +850,8 @@ fun SearchResultRow(
     isActive: Boolean = false,
     circle: Boolean = false,
     inLibrary: Boolean = false,
+    /** the song is loved: a heart says that even when it is also in the library */
+    favourite: Boolean = false,
     sharedElementKey: String? = null,
     horizontalPadding: Dp = SearchHorizontalPadding,
     onLongClick: (() -> Unit)? = null,
@@ -894,7 +896,15 @@ fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (inLibrary) {
+        if (favourite) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(R.drawable.favorite),
+                contentDescription = stringResource(R.string.favourite),
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(16.dp),
+            )
+        } else if (inLibrary) {
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 painter = painterResource(R.drawable.library_add_check),

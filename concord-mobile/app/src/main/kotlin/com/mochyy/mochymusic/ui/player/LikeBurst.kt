@@ -149,6 +149,9 @@ class LikeBurstState {
         }
     }
 
+    /** A heart from a tapped spot (a menu's favourite button), with no home button to fly back to. */
+    fun burstFrom(origin: Offset) = launch(origin, fromButton = false)
+
     fun clear() = flights.clear()
 
     private fun launch(origin: Offset, fromButton: Boolean) {
@@ -175,6 +178,14 @@ fun Modifier.likeButtonTarget(state: LikeBurstState?, slot: LikeSlot): Modifier 
                 }
             }
     }
+
+/**
+ * The app's own burst, mounted once above every sheet: a favourite tapped in the song menu animates
+ * exactly like the player's, because it is the same hearts drawn by the same overlay.
+ */
+object AppLikeBurst {
+    val state = LikeBurstState()
+}
 
 /** Draws the hearts in flight. Full screen, above the player, and never takes a touch. */
 @Composable

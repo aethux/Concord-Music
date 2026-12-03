@@ -186,6 +186,8 @@ internal fun LibraryArtistsPage(navController: NavController) {
                 subtitle = resources.getQuantityString(R.plurals.lib_song_count, artist.songCount, artist.songCount),
                 // an early import kept Apple's {w}x{h} template, which draws nothing until filled
                 thumbnailUrl = com.mochyy.mochymusic.applesync.AppleCovers.sizedIfTemplate(artist.artist.thumbnailUrl),
+                // the local bookmark the artist page's heart writes, so a favourite is marked here too
+                favourite = artist.artist.bookmarkedAt != null,
             )
         },
         countText = { pluralStringResource(R.plurals.n_artist, it, it) },

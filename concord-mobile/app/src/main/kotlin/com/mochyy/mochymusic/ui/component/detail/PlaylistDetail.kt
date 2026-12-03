@@ -139,6 +139,7 @@ import com.mochyy.mochymusic.ui.component.HomeCardCornerRadius
 import com.mochyy.mochymusic.ui.component.ItemThumbnail
 import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import com.mochyy.mochymusic.ui.component.RoundedHighlight
+import com.mochyy.mochymusic.ui.component.rememberStoredSongMarks
 import com.mochyy.mochymusic.ui.component.ScrollAwayCover
 import com.mochyy.mochymusic.ui.component.containerTransformCover
 import com.mochyy.mochymusic.ui.component.containerTransformTarget
@@ -1542,6 +1543,10 @@ fun PlaylistTrackRow(
     /** Optional like action; hidden when a selection-mode trailing control is present. */
     liked: Boolean? = null,
     onLikeClick: (() -> Unit)? = null,
+    /** a favourite with no like button here (a library row): a small heart before the menu */
+    favourite: Boolean = false,
+    /** true in lists outside the library: a song that is saved but not loved wears its tick */
+    libraryMark: Boolean = true,
     /** Artists: initials while the row has no picture, instead of the note. */
     coverFallbackText: String? = null,
 ) {
@@ -1597,20 +1602,33 @@ fun PlaylistTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (trailing == null && liked != null && onLikeClick != null) {
+        val likeButton = trailing == null && liked != null && onLikeClick != null
+        val storedMarks = rememberStoredSongMarks(songId)
+        val isFavourite = favourite || storedMarks.first
+        val saved = libraryMark && storedMarks.second
+        // what the row wears: a heart only when loved, the library tick when it is saved and not
+        // loved. The like button is only a fallback for a row that is neither, so a list does not
+        // show an outline heart on every song and pretend those are favourites.
+        if (isFavourite || saved) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onLikeClick),
+                modifier = Modifier.size(30.dp),
             ) {
-                Icon(
-                    painter = painterResource(if (liked) R.drawable.favorite else R.drawable.favorite_border),
-                    contentDescription = stringResource(if (liked) R.string.action_remove_like else R.string.action_like),
-                    tint = if (liked) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier.size(20.dp),
-                )
+                if (isFavourite) {
+                    Icon(
+                        painter = painterResource(R.drawable.favorite),
+                        contentDescription = stringResource(R.string.favourite),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.library_add_check),
+                        contentDescription = stringResource(R.string.apple_search_in_library),
+                        tint = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
         if (badge != null) {

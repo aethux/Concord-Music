@@ -259,7 +259,21 @@ class AppleArtistViewModel @Inject constructor(
             _page.value = Page(artist = artist, songs = songs)
             // Apple's own answer first: the payload asked for `inFavorites`, and the local bookmark
             // is only the fallback for a page Apple did not answer
-            artist.inFavorites?.let { _liked.value = it }
+            artist.inFavorites?.let { favourite ->
+                _liked.value = favourite
+                // keep the local bookmark in step, so the artist's row and the library grid show
+                // the same heart for a favourite set on another device
+                runCatching {
+                    val row = database.artistByName(artist.name)
+                    if (row != null && (row.bookmarkedAt != null) != favourite) {
+                        database.update(
+                            row.copy(
+                                bookmarkedAt = if (favourite) java.time.LocalDateTime.now() else null,
+                            ),
+                        )
+                    }
+                }
+            }
             observeLibrary(artist.name)
             // the banner's hero video, logo and bio came with this same payload
             _editorial.value = artist.editorial

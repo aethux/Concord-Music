@@ -374,7 +374,7 @@ fun SongListItem(
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     showLikedIcon: Boolean = true,
-    showInLibraryIcon: Boolean = false,
+    showInLibraryIcon: Boolean = true,
     showDownloadIcon: Boolean = true,
     downloadState: Int? = null,
     badges: @Composable RowScope.() -> Unit = {
@@ -464,7 +464,7 @@ fun SongGridItem(
     song: Song,
     modifier: Modifier = Modifier,
     showLikedIcon: Boolean = true,
-    showInLibraryIcon: Boolean = false,
+    showInLibraryIcon: Boolean = true,
     showDownloadIcon: Boolean = true,
     downloadState: Int? = null,
     badges: @Composable RowScope.() -> Unit = {

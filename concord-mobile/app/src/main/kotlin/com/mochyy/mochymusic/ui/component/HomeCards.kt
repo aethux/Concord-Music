@@ -552,6 +552,12 @@ fun HomeTrackRow(
                 )
             }
         }
+        if (songId != null) {
+            val marks = rememberStoredSongMarks(songId)
+            if (marks.first || marks.second) {
+                SongMark(marks.first, marks.second, Modifier.padding(end = 6.dp))
+            }
+        }
         trailing?.invoke()
         if (onMoreClick != null) Box(
             contentAlignment = Alignment.Center,

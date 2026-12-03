@@ -896,22 +896,9 @@ fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (favourite) {
+        if (favourite || inLibrary) {
             Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                painter = painterResource(R.drawable.favorite),
-                contentDescription = stringResource(R.string.favourite),
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(16.dp),
-            )
-        } else if (inLibrary) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                painter = painterResource(R.drawable.library_add_check),
-                contentDescription = stringResource(R.string.apple_search_in_library),
-                tint = SearchColors.Secondary,
-                modifier = Modifier.size(16.dp),
-            )
+            com.mochyy.mochymusic.ui.component.SongMark(favourite, inLibrary)
         }
         if (onMenu != null) {
             Spacer(modifier = Modifier.width(8.dp))

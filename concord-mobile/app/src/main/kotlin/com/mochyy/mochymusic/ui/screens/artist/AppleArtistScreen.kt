@@ -691,6 +691,11 @@ private fun CompactTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val marks = com.mochyy.mochymusic.ui.component.rememberStoredSongMarks(song.id)
+        if (marks.first || marks.second) {
+            Spacer(Modifier.width(8.dp))
+            com.mochyy.mochymusic.ui.component.SongMark(marks.first, marks.second)
+        }
     }
 }
 

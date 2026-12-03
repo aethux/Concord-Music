@@ -1614,21 +1614,7 @@ fun PlaylistTrackRow(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(30.dp),
             ) {
-                if (isFavourite) {
-                    Icon(
-                        painter = painterResource(R.drawable.favorite),
-                        contentDescription = stringResource(R.string.favourite),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp),
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.library_add_check),
-                        contentDescription = stringResource(R.string.apple_search_in_library),
-                        tint = Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                com.mochyy.mochymusic.ui.component.SongMark(isFavourite, saved)
             }
         }
         if (badge != null) {

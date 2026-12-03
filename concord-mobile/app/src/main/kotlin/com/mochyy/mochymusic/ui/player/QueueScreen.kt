@@ -705,6 +705,11 @@ private fun QueueSongRow(
                 )
             }
         }
+        val marks = com.mochyy.mochymusic.ui.component.rememberStoredSongMarks(item.mediaId)
+        if (marks.first || marks.second) {
+            Spacer(modifier = Modifier.width(8.dp))
+            com.mochyy.mochymusic.ui.component.SongMark(marks.first, marks.second)
+        }
         if (handle != null) {
             Spacer(modifier = Modifier.width(4.dp))
             handle()

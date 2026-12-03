@@ -95,6 +95,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -104,6 +105,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
+// how long a removed row waits for the list to take it before it decides the write failed
+private const val RemovalWaitMs = 700L
+
 /** one side of a swipeable row: what it shows while you drag, and what it does once you let go past the line */
 @Immutable
 class SwipeAction(
@@ -111,6 +115,8 @@ class SwipeAction(
     val color: Color,
     val label: String,
     val mediaItem: (() -> MediaItem)? = null,
+    /** this action takes its row out of the list: slide it away and only bring it back if it fails */
+    val removesRow: Boolean = false,
     val onTrigger: () -> Unit,
 )
 
@@ -294,14 +300,39 @@ fun SwipeActionsBox(
                         }
                         armed = 0
                         settle[0] = scope.launch {
-                            animate(
-                                initialValue = offset,
-                                targetValue = 0f,
-                                initialVelocity = velocity.coerceIn(-3000f, 3000f) * 0.35f,
-                                animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f),
-                            ) { value, _ ->
-                                offset = value
-                                travel = value
+                            if (action?.removesRow == true) {
+                                // a removed row leaves the way the finger sent it, and the list drops
+                                // it a frame later. Snapping it back first is what made it flash.
+                                animate(
+                                    initialValue = offset,
+                                    targetValue = side * (rowSize.width.takeIf { it > 0 } ?: 1080).toFloat(),
+                                    initialVelocity = velocity.coerceIn(-3000f, 3000f) * 0.5f,
+                                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 320f),
+                                ) { value, _ ->
+                                    offset = value
+                                    travel = value
+                                }
+                                // still composed after the list should have taken it: the write
+                                // failed, so it comes back once instead of vanishing for good
+                                delay(RemovalWaitMs)
+                                animate(
+                                    initialValue = offset,
+                                    targetValue = 0f,
+                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 380f),
+                                ) { value, _ ->
+                                    offset = value
+                                    travel = value
+                                }
+                            } else {
+                                animate(
+                                    initialValue = offset,
+                                    targetValue = 0f,
+                                    initialVelocity = velocity.coerceIn(-3000f, 3000f) * 0.35f,
+                                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f),
+                                ) { value, _ ->
+                                    offset = value
+                                    travel = value
+                                }
                             }
                             fired = 0
                         }
@@ -586,6 +617,7 @@ fun librarySwipeAction(song: SongEntity): SwipeAction {
         icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,
         color = SwipeSaveColor,
         label = stringResource(if (inLibrary) R.string.remove_from_library else R.string.add_to_library),
+        removesRow = inLibrary,
     ) {
         if (song.id.startsWith("AM_")) {
             // an Apple row changes membership on Apple; the feedback-token path is YouTube's.
@@ -618,6 +650,7 @@ fun removeImportSwipeAction(song: SongEntity, source: ImportSource): SwipeAction
         icon = R.drawable.delete,
         color = SwipeRemoveColor,
         label = stringResource(R.string.remove_from_import_and_library),
+        removesRow = true,
     ) {
         // the library part is the same as the library swipe's: the feedback token, then the local flag
         if (song.inLibrary != null) song.libraryRemoveToken?.let { SwipeScope.launch { YouTube.feedback(listOf(it)) } }
@@ -646,6 +679,7 @@ fun librarySwipeAction(song: SongItem): SwipeAction {
         icon = if (inLibrary) R.drawable.library_add_check else R.drawable.library_add,
         color = SwipeSaveColor,
         label = stringResource(if (inLibrary) R.string.remove_from_library else R.string.add_to_library),
+        removesRow = inLibrary,
     ) {
         // mirrors the YouTube song menu, except an Apple row belongs to Apple
         val adding = !inLibrary
@@ -681,5 +715,6 @@ fun removeFromPlaylistSwipeAction(onRemove: () -> Unit): SwipeAction =
         icon = R.drawable.remove,
         color = SwipeSaveColor,
         label = stringResource(R.string.remove_from_playlist),
+        removesRow = true,
         onTrigger = onRemove,
     )

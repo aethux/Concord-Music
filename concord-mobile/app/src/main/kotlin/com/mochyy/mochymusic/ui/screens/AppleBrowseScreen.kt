@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -399,7 +400,11 @@ internal fun browseOpener(
  * A tab root has nowhere to go back to, so it draws no arrow.
  */
 @Composable
-internal fun AppleBrowseTopBar(title: String, navController: NavController?) {
+internal fun AppleBrowseTopBar(
+    title: String,
+    navController: NavController?,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     TopAppBar(
         title = {
             Text(
@@ -428,5 +433,6 @@ internal fun AppleBrowseTopBar(title: String, navController: NavController?) {
                 }
             }
         },
+        actions = actions,
     )
 }

@@ -46,6 +46,13 @@ enum class PageKind(val key: String, val ttlMs: Long) {
     GENRES("genres", 24L * 60 * 60 * 1000),
 
     /**
+     * Apple's Replay summaries. Replay is last year's listening history, so the lifetime is the
+     * short one Home uses; it is account data and stays in this app's own cache, never anywhere
+     * shared.
+     */
+    REPLAY("replay", 15L * 60 * 1000),
+
+    /**
      * The storefront the account is in. Not a page, but it is read in front of every page —
      * `artistPage`, `catalogAlbum` and `playlistPage` each ask it first — so leaving it live put one
      * request in front of every page in the app. It changes when the account moves storefront, and
@@ -272,6 +279,11 @@ class ApplePageCache(
                 p.size == 4 && at(0) == "v1" && at(1) == "catalog" && at(3) == "genres" -> {
                     kind = PageKind.GENRES
                     id = ""
+                }
+                // /v1/me/music-summaries/{id} — Replay's year/month/all-time summaries and its searches
+                p.size >= 4 && at(0) == "v1" && at(1) == "me" && at(2) == "music-summaries" -> {
+                    kind = PageKind.REPLAY
+                    id = p.drop(3).joinToString("/")
                 }
                 // /v1/me/storefront — asked before every page, so it is worth one row
                 p.size == 3 && at(0) == "v1" && at(1) == "me" && at(2) == "storefront" -> {

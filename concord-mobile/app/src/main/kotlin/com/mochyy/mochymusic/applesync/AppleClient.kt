@@ -19,6 +19,10 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
 
 /**
  * Reads only, on purpose.
@@ -883,17 +887,169 @@ class AppleClient(
         return (attributes["inFavorites"] as? JsonPrimitive)?.booleanOrNull
     }
 
-    /** the years Apple keeps a Replay for, newest first */
+    /** the years Apple keeps a Replay for, newest first; all-time is not a year */
     suspend fun replayYears(): List<AppleReplayYear> {
-        val page = page("/v1/me/music-summaries/search?period=year&fields%5Bmusic-summaries%5D=period,year")
-            ?: return emptyList()
+        val page = page(replaySearchPath()) ?: return emptyList()
         return AppleReplayReader.years(page)
+    }
+
+    /** every period the picker shows: all-time plus the years Apple has a summary for */
+    suspend fun replayPeriods(): List<AppleReplayPeriod> {
+        val page = page(replaySearchPath()) ?: return emptyList()
+        return AppleReplayReader.periods(page)
+    }
+
+    /** the twelve months of [year], including the empty ones and Apple's own empty-state words */
+    suspend fun replayMonths(year: Int): List<AppleReplayPeriod> {
+        val page = page(
+            "/v1/me/music-summaries/search?" + replayQuery(
+                "omit[resource]" to "autos",
+                "year" to year.toString(),
+                "period" to "month",
+                "with" to "emptyMonths",
+                "timezone" to replayTimezone(),
+            ),
+        ) ?: return emptyList()
+        return AppleReplayReader.months(page)
+    }
+
+    /** one year/month/all-time summary with its top songs, artists, albums and milestones */
+    suspend fun replaySummary(id: String): AppleReplaySummary? {
+        val month = id.startsWith("month-")
+        val views = if (month) {
+            "top-songs-for-months,top-albums,top-artists," +
+                "achieved-and-in-progress-milestones,achieved-milestones"
+        } else {
+            // the whole year, in Apple's own order: the by-month views matter even though their
+            // cards are built from the month summaries - without them `meta.views.order` never
+            // mentions those sections, so the page had nothing to draw between genres and milestones
+            "top-songs,top-albums,top-artists,top-stations,top-playlists,top-genres," +
+                "top-artist-by-month,top-song-by-month,top-album-by-month," +
+                "year-summary-comparison," +
+                "achieved-and-in-progress-milestones,achieved-milestones"
+        }
+        val include = if (month) {
+            "include[monthly-song-period-summaries]" to "song"
+        } else {
+            "include[song-period-summaries]" to "song"
+        }
+        val page = page(
+            "/v1/me/music-summaries/$id?" + replayQuery(
+                "omit[resource]" to "autos",
+                "include[artist-period-summaries]" to "artist",
+                "include[album-period-summaries]" to "album",
+                include,
+                "include[station-period-summaries]" to "station",
+                "include[playlist-period-summaries]" to "playlist",
+                "include[music-summaries]" to "playlist",
+                "art[artists:url]" to "c",
+                "limit[top-songs]" to "16",
+                "limit[top-songs-for-months]" to "16",
+                "limit[top-albums]" to "10",
+                "limit[top-artists]" to "10",
+                "limit[top-playlists]" to "10",
+                "limit[top-stations]" to "10",
+                "limit[top-artist-by-month]" to "10",
+                "limit[top-song-by-month]" to "12",
+                "limit[top-album-by-month]" to "10",
+                "limit[achieved-and-in-progress-milestones]" to "10",
+                "limit[achieved-milestones]" to "10",
+                "extend[playlists]" to "artistNames",
+                "extend[artists]" to "inFavorites",
+                "views" to views,
+                "extend" to "editorialArtwork,editorialVideo,hero",
+                "meta" to "highlightReel",
+                "with" to "emptyMonths",
+            ),
+        ) ?: return null
+        return AppleReplayReader.summary(page)
     }
 
     /** one year's summary, and the Replay playlist it carries (`pl.…`, so the playlist page opens) */
     suspend fun replayPlaylistId(summaryId: String): String? {
         val page = page("/v1/me/music-summaries/$summaryId?include=playlist") ?: return null
         return AppleReplayReader.playlistId(page)
+    }
+
+    /**
+     * A section's see-all page: `views[].href` is `/v1/me/music-summaries/{id}/view/{view}`.
+     * `attributes.title` is the page's own heading (“Your Top Songs of 2026”); `data` holds every
+     * row Apple keeps for it (100 for a year's top songs).
+     */
+    suspend fun replayView(summaryId: String, view: String): AppleReplayView? {
+        val params = mutableListOf(
+            "omit[resource]" to "autos",
+            "include" to "music-summaries",
+            "extend" to "editorialArtwork,hero",
+            "with" to "attributes",
+            "art[artists:url]" to "c",
+        )
+        val related = when {
+            view.startsWith("top-song") -> "song"
+            view.startsWith("top-artist") -> "artist"
+            view.startsWith("top-album") -> "album"
+            view.startsWith("top-playlist") -> "playlist"
+            else -> null
+        }
+        if (related != null) {
+            // a month's songs are the monthly summaries; a year's are the plain ones
+            val includeKey = if (related == "song" && summaryId.startsWith("month-")) {
+                "include[monthly-song-period-summaries]"
+            } else {
+                "include[$related-period-summaries]"
+            }
+            params += includeKey to related
+        }
+        val page = page(
+            "/v1/me/music-summaries/$summaryId/view/$view?" + replayQuery(*params.toTypedArray()),
+        ) ?: return null
+        return AppleReplayReader.view(page, view)
+    }
+
+    /**
+     * Apple's own share card for a Replay summary: a 1080×1920 PNG template. `assetKind` is
+     * `yearly-summary`, `monthly-summary` or `all-time-summary`; [id] is only for a milestone.
+     */
+    suspend fun replayShareAsset(
+        summaryId: String,
+        assetKind: String,
+        year: Int?,
+        id: String? = null,
+    ): String? {
+        val scheme = year?.let { (it - 2015) % 10 } ?: -1
+        val params = mutableListOf(
+            "action" to "generate-url",
+            "assetKind" to assetKind,
+            "colorTheme" to "dark",
+            "backgroundColorScheme" to scheme.toString(),
+        )
+        if (id != null) params += "value" to id
+        val page = page(
+            "/v1/me/music-summaries/$summaryId/share-asset?" + replayQuery(*params.toTypedArray()),
+        ) ?: return null
+        return page["results"].obj()?.get("share-asset").obj()?.string("url")
+    }
+
+    private fun replaySearchPath(): String = "/v1/me/music-summaries/search?" + replayQuery(
+        "omit[resource]" to "autos",
+        "fields[music-summaries]" to "period,year,month,name",
+        "period" to "year,all-time",
+        "with" to "emptyCurrentYear",
+        "timezone" to replayTimezone(),
+    )
+
+    private fun replayQuery(vararg pairs: Pair<String, String>): String =
+        pairs.joinToString("&") { (key, value) ->
+            URLEncoder.encode(key, Charsets.UTF_8.name()) + "=" +
+                URLEncoder.encode(value, Charsets.UTF_8.name())
+        }
+
+    /** the same `+05:30` shape the web component asks with */
+    private fun replayTimezone(): String {
+        val minutes = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        val sign = if (minutes >= 0) "+" else "-"
+        val absolute = abs(minutes)
+        return String.format(Locale.US, "%s%02d:%02d", sign, absolute / 60, absolute % 60)
     }
 
     /**

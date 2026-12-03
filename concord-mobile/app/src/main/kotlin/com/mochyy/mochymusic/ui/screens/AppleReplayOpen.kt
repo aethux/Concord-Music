@@ -5,19 +5,12 @@ import androidx.navigation.NavController
 import com.mochyy.mochymusic.applesync.AppleReplaySource
 
 /**
- * Replay, in one step on this account and in two only when Apple has more than one year.
- *
- * The card's own words say "month", but the summaries Apple serves are yearly: `period=month` is a
- * 400 ("Period 'month' cannot…"), and only `year` answers. With one year there is nothing to list, so
- * the card opens that year's Replay playlist directly; the year page is the answer only once Apple
- * keeps several.
+ * Replay now has a page of its own: the year picker, the year's numbers, its months and its top
+ * lists. The card always lands there; the page reads Apple itself and draws the sign-in prompt when
+ * the account is signed out. [source] stays in the signature for Home and a shelf, which still share
+ * the same card-opening path.
  */
+@Suppress("UNUSED_PARAMETER")
 internal suspend fun openAppleReplay(navController: NavController, source: AppleReplaySource) {
-    val years = source.replayYears()
-    if (years.size > 1) {
-        navController.navigate("apple_replay")
-        return
-    }
-    val year = years.firstOrNull() ?: return
-    source.replayPlaylistId(year)?.let { id -> navController.navigate("apple_playlist/$id") }
+    navController.navigate("apple_replay")
 }

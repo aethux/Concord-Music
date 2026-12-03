@@ -1338,6 +1338,17 @@ internal fun CircleAction(
                     .graphicsLayer { rotationZ = spin.value * 360f },
             )
         }
+        // the same "on" mark the sheets use: a small dot, not a second, heavier glyph
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 5.dp, end = 5.dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(PillContent),
+            )
+        }
     }
 }
 

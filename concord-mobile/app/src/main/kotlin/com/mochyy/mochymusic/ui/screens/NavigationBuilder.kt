@@ -372,9 +372,24 @@ fun NavGraphBuilder.navigationBuilder(
         com.mochyy.mochymusic.ui.screens.AppleChartsScreen(navController = navController)
     }
 
-    // Apple's Replay: the years it keeps a summary for, each one a playlist
+    // Apple's Replay: the year dropdown, the year/month tabs and their sections
     coverSourceComposable("apple_replay") {
         com.mochyy.mochymusic.ui.screens.AppleReplayScreen(navController = navController)
+    }
+
+    // a Replay section's see-all page, opened from its title's chevron
+    coverSourceComposable(
+        route = "apple_replay_view/{summaryId}/{view}?title={title}",
+        arguments = listOf(
+            navArgument("summaryId") { type = NavType.StringType },
+            navArgument("view") { type = NavType.StringType },
+            navArgument("title") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+        ),
+    ) {
+        com.mochyy.mochymusic.ui.screens.AppleReplayViewScreen(navController = navController)
     }
 
     coverSourceComposable(Screens.Search.route) {

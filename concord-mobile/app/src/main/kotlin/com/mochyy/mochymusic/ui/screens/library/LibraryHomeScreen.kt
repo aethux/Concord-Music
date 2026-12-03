@@ -9,6 +9,7 @@
 package com.mochyy.mochymusic.ui.screens.library
 
 import com.mochyy.mochymusic.importer.account.AccountService
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,8 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -374,6 +381,39 @@ private fun LazyListScope.libraryAllTab(
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
+    }
+
+    // Apple's Replay, next to the library's own year-in-review rows: a page of Apple's, drawn
+    // with this app's cards. It is the reliable entry point when Apple's Home feed has no card.
+    item(key = "apple_replay") {
+        LibraryWideCard(
+            title = stringResource(R.string.apple_replay_title),
+            // the year under the title, in the same big count style as Liked and Recently added
+            count = java.time.Year.now().value,
+            // one cover behind the Replay card, the way Liked and Recently added stack theirs
+            covers = listOfNotNull(songs.firstOrNull()?.song?.thumbnailUrl),
+            onClick = { navController.navigate("apple_replay") },
+            art = { modifier ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF4C3A82), Color(0xFF15111E)),
+                            ),
+                        ),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.replay),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            },
+            modifier = Modifier.padding(horizontal = SearchHorizontalPadding),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
     }
 
     if (likedSongs.isNotEmpty()) {

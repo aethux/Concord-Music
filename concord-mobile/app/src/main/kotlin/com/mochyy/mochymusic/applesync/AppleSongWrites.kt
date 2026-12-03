@@ -229,7 +229,10 @@ object AppleSongWrites {
         // Adding the catalogue id again makes a second entry of one song, so an add of something
         // already there just makes the row say what Apple already knows.
         if (add && alreadyInLibrary(entry.database(), song)) {
-            setLocal(entry, song.id, song.liked, inLibrary = true)
+            // only stamp this row when it is the release Apple already holds; a sibling release
+            // (a single and an EP of the same recording) must not claim to be in the library
+            val own = runCatching { entry.database().getSongById(song.id)?.song }.getOrNull() ?: song
+            if (own.isInLibrary()) setLocal(entry, song.id, song.liked, inLibrary = true)
             TopToaster.show(
                 text = context.getString(R.string.added_to_library),
                 thumbnail = song.thumbnailUrl,
@@ -398,7 +401,9 @@ object AppleSongWrites {
         // stamps on it, so testing that object said "not in the library" for songs that are in it:
         // the like added a second library entry (its `i.…` twin) and Add looked like it did nothing.
         // The sidecar's libraryId cannot answer this either — it is never cleared by a remove.
-        (runCatching { database.getSongById(song.id)?.song }.getOrNull() ?: song).isInLibrary()
+        runCatching {
+            AppleSameRecording.inLibrary(database, database.getSongById(song.id))
+        }.getOrDefault(false) || (runCatching { database.getSongById(song.id)?.song }.getOrNull() ?: song).isInLibrary()
 
     /** The epoch never changes after it is taken, so reading it once per process is enough. */
     @Volatile

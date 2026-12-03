@@ -755,6 +755,11 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE id = :songId LIMIT 1")
     suspend fun getSongById(songId: String): Song?
 
+    /** Songs saved in the library with this title, for telling one recording's releases apart. */
+    @Transaction
+    @Query("SELECT * FROM song WHERE title = :title AND inLibrary IS NOT NULL")
+    suspend fun songsInLibraryTitled(title: String): List<Song>
+
     @Transaction
     @Query("SELECT * FROM song WHERE id = :songId LIMIT 1")
     fun getSongByIdBlocking(songId: String): Song?

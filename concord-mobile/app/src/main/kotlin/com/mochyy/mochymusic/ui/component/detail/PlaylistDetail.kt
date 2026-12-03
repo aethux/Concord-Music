@@ -1542,6 +1542,8 @@ fun PlaylistTrackRow(
     /** Optional like action; hidden when a selection-mode trailing control is present. */
     liked: Boolean? = null,
     onLikeClick: (() -> Unit)? = null,
+    /** Artists: initials while the row has no picture, instead of the note. */
+    coverFallbackText: String? = null,
 ) {
     // starts only when picking begins, so the rows of a long playlist mount without a coroutine each
     val band by com.mochyy.mochymusic.ui.utils.animateFloatOnChange(if (selected) 1f else 0f, tween(180))
@@ -1573,6 +1575,7 @@ fun PlaylistTrackRow(
                 isPlaying = isPlaying,
                 shape = coverShape,
                 modifier = Modifier.fillMaxSize(),
+                fallbackText = coverFallbackText,
             )
         }
         Column(

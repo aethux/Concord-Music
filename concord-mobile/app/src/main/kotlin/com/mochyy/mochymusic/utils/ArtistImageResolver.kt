@@ -41,13 +41,10 @@ object ArtistImageResolver {
         return resolved
     }
 
-    private fun fetchAppleArtwork(artistName: String): String? {
-
-        val artistImage = fetchAppleArtistProfile(artistName)
-        if (artistImage != null) return artistImage
-
-        return fetchAppleAlbumArtwork(artistName)
-    }
+    private fun fetchAppleArtwork(artistName: String): String? =
+        // the artist's own profile image, never one of their album or song covers: a cover in the
+        // artist slot reads as the wrong artist
+        fetchAppleArtistProfile(artistName)
 
     private fun fetchAppleArtistProfile(artistName: String): String? {
         return runCatching {

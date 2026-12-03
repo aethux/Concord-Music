@@ -35,6 +35,7 @@ import java.time.LocalDateTime
  * most of the wall clock.
  */
 class AppleImport(
+    private val context: android.content.Context,
     private val database: MusicDatabase,
     private val dao: AppleSyncDao,
     private val tokens: AppleTokens,
@@ -88,6 +89,73 @@ class AppleImport(
     private fun artwork(template: String?): String? =
         template?.replace("{w}", "1200")?.replace("{h}", "1200")
 
+    /**
+     * Apple keeps some songs under one combined library artist. Its catalogue copy names the
+     * individual artists, and one batched read covers the whole library: seed the splitter with
+     * those answers before linking, so per-song work is a cache hit rather than a search per name.
+     * Its own function, because `run` is already at the ART compiler's instruction limit.
+     */
+    private suspend fun seedArtistSplits(songs: List<RemoteSong>) {
+        val combinedCredits = songs.mapNotNull { song ->
+            val base = song.artists.ifEmpty {
+                listOf(
+                    RemoteArtist(
+                        id = "",
+                        name = creditArtistName(song.artist).ifEmpty { "Unknown artist" },
+                    ),
+                )
+            }
+            if (base.size == 1 && ArtistSplitter.splitName(base.first().name).size > 1) {
+                base.first().name to song.catalogId
+            } else {
+                null
+            }
+        }.toMap()
+
+        // the catalogue id behind every library artist: recorded once, so opening an `r.…` artist
+        // does not depend on Apple answering `catalog` or on a name search at page-open time
+        val knownMappings = ArtistCatalogIds.all(context)
+        val unmappedSongIds = songs.mapNotNull { song ->
+            val needsMapping = song.artists.any { it.id.startsWith("r.") && it.id !in knownMappings }
+            if (needsMapping) song.catalogId else null
+        }
+        val ids = (combinedCredits.values.filterNotNull() + unmappedSongIds).distinct()
+        if (ids.isEmpty()) return
+
+        runCatching {
+            tokens.read()?.let { pair ->
+                val byId = AppleClient(pair).songArtistsByIds(ids)
+                if (combinedCredits.isNotEmpty()) {
+                    val seed = HashMap<String, List<ArtistSplitter.Part>>()
+                    combinedCredits.forEach { (credit, catalogId) ->
+                        val parts = catalogId?.let { byId[it] }.orEmpty()
+                        val creditKey = credit.lowercase()
+                        val wholePart = parts.firstOrNull { it.name.equals(credit, ignoreCase = true) }
+                        when {
+                            wholePart != null ->
+                                seed[credit] = listOf(ArtistSplitter.Part(credit, wholePart.id))
+                            parts.size > 1 && parts.all { creditKey.contains(it.name.lowercase()) } ->
+                                seed[credit] = parts.map { ArtistSplitter.Part(it.name, it.id) }
+                        }
+                    }
+                    ArtistSplitter.seed(context, seed)
+                }
+
+                val mapping = HashMap<String, String>()
+                songs.forEach { song ->
+                    val catalogArtists = song.catalogId?.let { byId[it] }.orEmpty()
+                    if (catalogArtists.isEmpty()) return@forEach
+                    song.artists.filter { it.id.startsWith("r.") }.forEach { libraryArtist ->
+                        catalogArtists
+                            .firstOrNull { it.name.equals(libraryArtist.name, ignoreCase = true) }
+                            ?.let { twin -> mapping[libraryArtist.id] = twin.id }
+                    }
+                }
+                ArtistCatalogIds.remember(context, mapping)
+            }
+        }
+    }
+
     /** New songs go in in batches: one transaction per song is a commit per song. */
     private val batchSize = 100
 
@@ -96,18 +164,24 @@ class AppleImport(
         alreadyRead: List<RemoteSong>? = null,
         /** What the pull already read. Reading it again here was one more set of requests per refresh. */
         alreadyRated: Map<String, Long>? = null,
+        /** false for a quiet pass: the import writes no UI status */
+        report: Boolean = true,
     ): Result {
         val pair = tokens.read() ?: throw AppleSyncException("Sign in to Apple Music first.")
         val client = AppleClient(pair)
 
         val songs = alreadyRead ?: run {
-            AppleSyncStatus.start("Reading your Apple Music library…")
+            if (report) AppleSyncStatus.start("Reading your Apple Music library…")
             client.librarySongs(
-                onPage = { read -> AppleSyncStatus.update(phase = "Reading your library…", songs = read) },
+                onPage = { read ->
+                    if (report) AppleSyncStatus.update(phase = "Reading your library…", songs = read)
+                },
             )
         }
 
-        AppleSyncStatus.update(phase = "Reading your favourites…", songs = songs.size, totalSongs = songs.size)
+        if (report) {
+            AppleSyncStatus.update(phase = "Reading your favourites…", songs = songs.size, totalSongs = songs.size)
+        }
         val rated = alreadyRated
             ?: runCatching { client.ratings(songs.mapNotNull { it.catalogId }) }.getOrDefault(emptyMap())
 
@@ -153,6 +227,9 @@ class AppleImport(
         val linksBySong = runCatching { database.songArtistLinks().groupBy { it.songId } }
             .getOrDefault(emptyMap())
 
+        // seed the split cache from Apple's catalogue before anything links an artist
+        seedArtistSplits(songs)
+
         var added = 0
         var skipped = 0
         var liked = 0
@@ -171,17 +248,36 @@ class AppleImport(
          * The artists a row gets: Apple's when they belong to the song, its own credit line otherwise
          * (an upload matched to another recording, a compilation bucket, a row Apple names nobody in).
          */
-        fun artistsFor(song: RemoteSong): List<RemoteArtist> = song.artists.ifEmpty {
-            val fallbackName = creditArtistName(song.artist).ifEmpty { "Unknown artist" }
-            listOf(
-                RemoteArtist(
-                    id = artistIds.getOrPut(fallbackName) {
-                        database.artistByName(fallbackName)?.id ?: ArtistEntity.generateArtistId()
-                    },
-                    name = fallbackName,
-                ),
-            )
-        }.distinctBy { it.id }
+        suspend fun artistsFor(song: RemoteSong): List<RemoteArtist> {
+            val base = song.artists.ifEmpty {
+                val fallbackName = creditArtistName(song.artist).ifEmpty { "Unknown artist" }
+                listOf(
+                    RemoteArtist(
+                        id = artistIds.getOrPut(fallbackName) {
+                            database.artistByName(fallbackName)?.id ?: ArtistEntity.generateArtistId()
+                        },
+                        name = fallbackName,
+                    ),
+                )
+            }
+            // a combined credit Apple kept as one artist ("A & B") becomes the artists it names,
+            // each matched on Apple once and remembered in the sidecar (ArtistSplitter)
+            if (base.size == 1) {
+                val only = base.first()
+                val parts = ArtistSplitter.split(context, only.name)
+                if (parts.size > 1) {
+                    return parts.map { part ->
+                        RemoteArtist(
+                            id = part.appleId ?: artistIds.getOrPut(part.name) {
+                                database.artistByName(part.name)?.id ?: ArtistEntity.generateArtistId()
+                            },
+                            name = part.name,
+                        )
+                    }.distinctBy { it.id }
+                }
+            }
+            return base.distinctBy { it.id }
+        }
 
         /**
          * Apple names the artists of every library song. A row written before this read exists
@@ -192,7 +288,7 @@ class AppleImport(
          * recording, a compilation bucket), they never reach the row at all and the credit line is
          * the artist — including for rows that already carry the wrong ones.
          */
-        fun noteArtists(songId: String, song: RemoteSong) {
+        suspend fun noteArtists(songId: String, song: RemoteSong) {
             if (song.artists.isEmpty() && song.artist.isBlank()) return
             val wanted = artistsFor(song)
             val current = linksBySong[songId].orEmpty().map { it.artistId }.toSet()
@@ -266,7 +362,7 @@ class AppleImport(
             // and this is the only place an Apple row is created, so the same key is used here or
             // the song never reaches the library at all.
             val catalogId = song.catalogId ?: song.libraryId
-            if (index % 20 == 0) {
+            if (report && index % 20 == 0) {
                 AppleSyncStatus.update(
                     phase = "Importing songs…",
                     songs = index,
@@ -494,7 +590,9 @@ class AppleImport(
         // which is what the foreign keys need, and an album that was already imported is refreshed
         // rather than duplicated
         val albumResult = runCatching {
-            AppleSyncStatus.update(phase = "Writing albums…", songs = songs.size, totalSongs = songs.size)
+            if (report) {
+                AppleSyncStatus.update(phase = "Writing albums…", songs = songs.size, totalSongs = songs.size)
+            }
             AppleAlbums.import(database, dao, songs)
         }.getOrDefault(AppleAlbums.Result(0, 0))
 
@@ -509,12 +607,14 @@ class AppleImport(
             animated = animatedCovers,
         )
 
-        AppleSyncStatus.update(phase = "Done", songs = songs.size, totalSongs = songs.size)
-        AppleSyncStatus.finish(
+        if (report) {
+            AppleSyncStatus.update(phase = "Done", songs = songs.size, totalSongs = songs.size)
+            AppleSyncStatus.finish(
             "$added new songs imported · ${if (skipped > 0) "$skipped already there" else "none were duplicates"}" +
                 (if (albumResult.albums > 0) " · ${albumResult.albums} albums" else "") +
                 if (withMotion > 0) " · $withMotion animated covers" else "",
-        )
+            )
+        }
         return Result(added = added, skipped = skipped, liked = liked, albums = albumResult.albums)
     }
 

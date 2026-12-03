@@ -199,9 +199,15 @@ fun AppleArtistScreen(
     val atRest by remember { derivedStateOf { scrollProgress.value < 0.02f } }
     val edgeBlur = rememberCoverBlurAvailable()
 
+    // some artist resources carry no artwork of their own while the page still has covers on its
+    // releases; the banner and avatar fall back to the newest release's art rather than go blank
+    val artFallback = artist?.artworkUrl
+        ?: artist?.latestRelease?.artworkUrl
+        ?: artist?.albums?.firstOrNull()?.artworkUrl
+        ?: artist?.singles?.firstOrNull()?.artworkUrl
     val stillUrl = editorial?.previewFrameUrl?.let { appleArtworkUrl(it, 1200, 1200, "webp") }
-        ?: artist?.artworkUrl?.let { AppleCovers.sized(it, 1200) }
-    val themeColor by rememberCoverThemeColor(stillUrl ?: artist?.artworkUrl)
+        ?: artFallback?.let { AppleCovers.sized(it, 1200) }
+    val themeColor by rememberCoverThemeColor(stillUrl ?: artFallback)
     val background = animateColorAsState(
         targetValue = themeColor ?: MaterialTheme.colorScheme.background,
         animationSpec = tween(600),
@@ -252,7 +258,7 @@ fun AppleArtistScreen(
                         .then(if (landscape) Modifier.height(bannerHeight - headerFoot) else Modifier),
                 ) {
                     ArtistBanner(
-                        photoUrl = artist?.artworkUrl?.let { AppleCovers.sized(it, 1200) },
+                        photoUrl = artFallback?.let { AppleCovers.sized(it, 1200) },
                         stillUrl = stillUrl,
                         motionUrl = motionUrl?.takeIf { showBackgroundVideo },
                         playMotion = { opened && atRest && showBackgroundVideo },
@@ -287,7 +293,7 @@ fun AppleArtistScreen(
                             Spacer(Modifier.height(ArtistAvatarSize))
                         } else {
                             ArtistAvatar(
-                                url = stillUrl ?: artist?.artworkUrl,
+                                url = stillUrl ?: artFallback,
                                 modifier = Modifier.graphicsLayer { alpha = avatarAlpha },
                             )
                         }

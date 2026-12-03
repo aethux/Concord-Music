@@ -19,6 +19,8 @@ class AppleLibraryPull(
     private val dao: AppleSyncDao,
     private val tokens: AppleTokens,
     private val timing: PageTiming? = null,
+    /** false for a quiet pass: no UI status, no banner, nothing for a screen to collect */
+    private val report: Boolean = true,
 ) {
 
     data class Result(
@@ -32,15 +34,19 @@ class AppleLibraryPull(
     )
 
     suspend fun run(): Result {
-        AppleSyncStatus.start("Reading your Apple Music library…")
+        if (report) AppleSyncStatus.start("Reading your Apple Music library…")
         try {
             val pair = tokens.read() ?: throw AppleSyncException("Sign in to Apple Music first.")
             val client = AppleClient(pair)
 
             var songs = client.librarySongs(
-                onPage = { read -> AppleSyncStatus.update(phase = "Reading your library…", songs = read) },
+                onPage = { read ->
+                    if (report) AppleSyncStatus.update(phase = "Reading your library…", songs = read)
+                },
                 // the total comes from the first page's meta: without it the page can only spin
-                onTotal = { total -> AppleSyncStatus.update(phase = "Reading your library…", totalSongs = total) },
+                onTotal = { total ->
+                    if (report) AppleSyncStatus.update(phase = "Reading your library…", totalSongs = total)
+                },
                 timing = timing,
             )
             // diagnostic: how many rows actually carried Apple's artist relationship this read
@@ -54,7 +60,9 @@ class AppleLibraryPull(
             // library order (newest added first), and the only ordering the endpoint will give us.
             val ordered = songs.mapIndexed { index, song -> song.copy(appleOrder = index) }
             songs = ordered
-            AppleSyncStatus.update(phase = "Reading your favourites…", songs = songs.size, totalSongs = songs.size)
+            if (report) {
+                AppleSyncStatus.update(phase = "Reading your favourites…", songs = songs.size, totalSongs = songs.size)
+            }
 
             // favourites are a rating, and they come in one call per hundred songs
             val ratedAt = System.currentTimeMillis()
@@ -82,32 +90,40 @@ class AppleLibraryPull(
                     rated = song.catalogId?.let { rated[it] == 1L } ?: false,
                 )
             }
-            AppleSyncStatus.update(
-                phase = "Saving ${rows.size} songs…",
-                songs = rows.size,
-                totalSongs = songs.size,
-            )
+            if (report) {
+                AppleSyncStatus.update(
+                    phase = "Saving ${rows.size} songs…",
+                    songs = rows.size,
+                    totalSongs = songs.size,
+                )
+            }
             val saveAt = System.currentTimeMillis()
             dao.replaceLibrarySongs(rows)
             timing?.saveMs?.addAndGet(System.currentTimeMillis() - saveAt)
 
-            AppleSyncStatus.update(phase = "Reading your playlists…", songs = rows.size, totalSongs = rows.size)
+            if (report) {
+                AppleSyncStatus.update(phase = "Reading your playlists…", songs = rows.size, totalSongs = rows.size)
+            }
             var remotePlaylists: List<RemotePlaylist> = emptyList()
             val playlists = client.playlists { read ->
-                AppleSyncStatus.update(
-                    phase = "Reading your playlists…",
-                    songs = rows.size,
-                    playlists = read,
-                    totalSongs = rows.size,
-                )
+                if (report) {
+                    AppleSyncStatus.update(
+                        phase = "Reading your playlists…",
+                        songs = rows.size,
+                        playlists = read,
+                        totalSongs = rows.size,
+                    )
+                }
             }.also { remotePlaylists = it }
-            AppleSyncStatus.update(
-                phase = "Saving ${playlists.size} playlists…",
-                songs = rows.size,
-                playlists = playlists.size,
-                totalSongs = rows.size,
-                totalPlaylists = playlists.size,
-            )
+            if (report) {
+                AppleSyncStatus.update(
+                    phase = "Saving ${playlists.size} playlists…",
+                    songs = rows.size,
+                    playlists = playlists.size,
+                    totalSongs = rows.size,
+                    totalPlaylists = playlists.size,
+                )
+            }
             if (playlists.isNotEmpty()) {
                 dao.replacePlaylists(
                     playlists.map {

@@ -1145,6 +1145,68 @@ class AppleClient(
         )?.let(AppleProfileReader::profile)
     }
 
+    /**
+     * The artists Apple lists for many catalogue songs in one go: `include[songs]=artists`, 100 ids
+     * per call. The artist splitter uses this to split a whole library's combined credits for a
+     * handful of requests instead of one search per name.
+     */
+    suspend fun songArtistsByIds(ids: List<String>): Map<String, List<RemoteArtist>> {
+        if (ids.isEmpty()) return emptyMap()
+        val storefront = storefront()
+        val result = HashMap<String, List<RemoteArtist>>()
+        ids.chunked(100).forEach { chunk ->
+            val page = page(
+                "/v1/catalog/$storefront/songs?ids=${chunk.joinToString(",")}" +
+                    "&include[songs]=artists&omit[resource]=autos",
+            ) ?: return@forEach
+            page["data"].array().orEmpty().forEach { item ->
+                val row = item.obj() ?: return@forEach
+                val id = row.idString("id") ?: return@forEach
+                val artists = row["relationships"].obj()
+                    ?.get("artists").obj()
+                    ?.get("data").array().orEmpty()
+                    .mapNotNull { entry ->
+                        val artist = entry.obj() ?: return@mapNotNull null
+                        val artistId = artist.idString("id") ?: return@mapNotNull null
+                        val name = artist["attributes"].obj()?.string("name")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        RemoteArtist(id = artistId, name = name)
+                    }
+                if (artists.isNotEmpty()) result[id] = artists
+            }
+        }
+        return result
+    }
+
+    /**
+     * The catalogue id of [name] when Apple's artist search returns that exact name. Used by the
+     * artist splitter: a combined credit becomes the individual artists Apple knows, so their pages
+     * open as the real artist rather than a local row. A loose first result is deliberately refused.
+     */
+    suspend fun matchArtistId(name: String): String? {
+        val wanted = name.trim()
+        if (wanted.isEmpty()) return null
+        val storefront = storefront()
+        val term = java.net.URLEncoder.encode(wanted, "UTF-8")
+        val page = page(
+            "/v1/catalog/$storefront/search?term=$term&types=artists&limit=6" +
+                "&fields%5Bartists%5D=name",
+        ) ?: return null
+        val rows = page["results"].obj()?.get("artists").obj()
+            ?.get("data").array().orEmpty()
+            .mapNotNull { item ->
+                val row = item.obj() ?: return@mapNotNull null
+                val id = row.idString("id") ?: return@mapNotNull null
+                val found = row["attributes"].obj()?.string("name")?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                id to found
+            }
+        fun norm(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
+        return rows.firstOrNull { norm(it.second) == norm(wanted) }?.first
+            ?: rows.firstOrNull { it.second.trim().equals(wanted, ignoreCase = true) }?.first
+    }
+
     suspend fun artistIdByName(name: String): String? {
         val storefront = storefront()
         val term = java.net.URLEncoder.encode(name, "UTF-8")

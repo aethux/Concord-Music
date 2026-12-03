@@ -184,7 +184,8 @@ internal fun LibraryArtistsPage(navController: NavController) {
                 id = artist.id,
                 title = artist.artist.name,
                 subtitle = resources.getQuantityString(R.plurals.lib_song_count, artist.songCount, artist.songCount),
-                thumbnailUrl = artist.artist.thumbnailUrl,
+                // an early import kept Apple's {w}x{h} template, which draws nothing until filled
+                thumbnailUrl = com.mochyy.mochymusic.applesync.AppleCovers.sizedIfTemplate(artist.artist.thumbnailUrl),
             )
         },
         countText = { pluralStringResource(R.plurals.n_artist, it, it) },
@@ -210,6 +211,7 @@ internal fun LibraryArtistsPage(navController: NavController) {
         navController = navController,
         roundCovers = true,
         sort = sort,
+        onVisible = { artist -> viewModel.ensureArtistImage(artist.id) },
     )
 }
 

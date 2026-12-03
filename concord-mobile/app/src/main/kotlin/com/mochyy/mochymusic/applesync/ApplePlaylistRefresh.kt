@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import com.mochyy.mochymusic.db.entities.SongSource
 
 class ApplePlaylistRefresh(
+    private val context: android.content.Context,
     private val database: MusicDatabase,
     private val tokens: AppleTokens,
     private val pageCache: ApplePageCache,
@@ -48,13 +49,17 @@ class ApplePlaylistRefresh(
             database.playlistSongs(playlistId).first().map { it.map.songId }.toSet()
         }.getOrDefault(emptySet())
 
+        // split the credits before the transaction (Apple matching is a network read)
+        val partsBySong = HashMap<String, List<ArtistSplitter.Part>>()
+        rows.forEach { (key, song) ->
+            partsBySong[key] = ArtistSplitter.split(context, song.artist.ifBlank { "Unknown artist" })
+        }
+
         var added = 0
         database.withTransaction {
             rows.forEach { (key, song) ->
                 val songId = "AM_$key"
                 if (database.getSongById(songId) != null) return@forEach
-                val artistName = song.artist.ifBlank { "Unknown artist" }
-                val artistId = database.artistByName(artistName)?.id ?: ArtistEntity.generateArtistId()
                 database.insert(
                     SongEntity(
                         id = songId,
@@ -66,8 +71,15 @@ class ApplePlaylistRefresh(
                         source = SongSource.Apple,
                     ),
                 )
-                database.insert(ArtistEntity(id = artistId, name = artistName, thumbnailUrl = null))
-                database.insert(SongArtistMap(songId = songId, artistId = artistId, position = 0))
+                partsBySong[key].orEmpty()
+                    .ifEmpty { listOf(ArtistSplitter.Part(song.artist.ifBlank { "Unknown artist" }, null)) }
+                    .forEachIndexed { position, part ->
+                        val artistId = part.appleId
+                            ?: database.artistByName(part.name)?.id
+                            ?: ArtistEntity.generateArtistId()
+                        database.insert(ArtistEntity(id = artistId, name = part.name, thumbnailUrl = null))
+                        database.insert(SongArtistMap(songId = songId, artistId = artistId, position = position))
+                    }
                 added++
             }
 

@@ -179,15 +179,40 @@ class AppleArtistViewModel @Inject constructor(
             // the Library's artist rows carry Apple's *library* artist id (r.…); the page reads
             // are keyed by the catalogue id, which the library artist's own catalog twin answers
             val id = if (artistId.startsWith("r.")) {
-                // Apple often answers an empty `catalog` relationship for a library artist (it did
-                // for Adele), so the name is the fallback: the artist's own row still knows it
-                val twin = client?.let { runCatching { it.catalogIdForLibraryArtist(artistId) }.getOrNull() }
-                if (twin != null) {
-                    twin
+                // the sync records the catalogue id behind a library artist, so the page opens
+                // without a live search (Apple answers `catalog` empty for many, Adele included)
+                val recorded = com.mochyy.mochymusic.applesync.ArtistCatalogIds.get(context, artistId)
+                if (recorded != null) {
+                    recorded
                 } else {
+                    val twin = client?.let { c ->
+                        runCatching { c.catalogIdForLibraryArtist(artistId) }.getOrNull()
+                    }
                     val name = runCatching { database.artist(artistId).first()?.artist?.name }.getOrNull()
-                    val found = name?.let { n -> client?.let { c -> runCatching { c.artistIdByName(n) }.getOrNull() } }
-                    found ?: artistId
+                    // try the catalogue copies of this artist's own songs before Apple's search:
+                    // one batched read answers exactly, while the search can sit in a 429 retry
+                    val fromSongs = runCatching {
+                        val catalogIds = database.artistSongsForResolution(artistId).first()
+                            .mapNotNull { song ->
+                                song.song.id.removePrefix("AM_")
+                                    .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                            }
+                            .distinct()
+                        client?.songArtistsByIds(catalogIds)
+                            ?.values.orEmpty().flatten()
+                            .firstOrNull { part -> name != null && part.name.equals(name, ignoreCase = true) }
+                            ?.id
+                    }.getOrNull()
+                    val byName = if (twin == null && fromSongs == null) {
+                        name?.let { n -> client?.let { c -> runCatching { c.artistIdByName(n) }.getOrNull() } }
+                    } else {
+                        null
+                    }
+                    val answer = twin ?: fromSongs ?: byName ?: artistId
+                    if (answer != artistId) {
+                        runCatching { com.mochyy.mochymusic.applesync.ArtistCatalogIds.remember(context, mapOf(artistId to answer)) }
+                    }
+                    answer
                 }
             } else {
                 artistId
@@ -196,6 +221,24 @@ class AppleArtistViewModel @Inject constructor(
             if (artist == null) {
                 _failed.value = true
                 return@launch
+            }
+            // the page's own artist image is the real photo: keep it on the library row, so the
+            // grid shows the artist and not initials once the page has been opened
+            artist.artworkUrl?.takeIf { it.isNotBlank() }?.let { artwork ->
+                runCatching {
+                    val row = database.artist(artistId).first()?.artist ?: return@let
+                    val sized = AppleCovers.sizedIfTemplate(artwork) ?: artwork
+                    if (row.thumbnailUrl != sized) {
+                        database.query {
+                            update(
+                                row.copy(
+                                    thumbnailUrl = sized,
+                                    lastUpdateTime = java.time.LocalDateTime.now(),
+                                )
+                            )
+                        }
+                    }
+                }
             }
             val songs = artist.topSongs.mapNotNull { remote ->
                 val key = remote.catalogId ?: remote.libraryId.takeIf { it.isNotBlank() } ?: return@mapNotNull null

@@ -46,6 +46,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.zIndex
 import androidx.media3.common.MediaItem
@@ -1137,8 +1140,9 @@ fun ItemThumbnail(
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
-    thumbnailRatio: Float = 1f
-) = ItemThumbnail(thumbnailUrl, isActive, { isPlaying }, shape, modifier, albumIndex, isSelected, thumbnailRatio)
+    thumbnailRatio: Float = 1f,
+    fallbackText: String? = null,
+) = ItemThumbnail(thumbnailUrl, isActive, { isPlaying }, shape, modifier, albumIndex, isSelected, thumbnailRatio, fallbackText)
 
 // isPlaying is read only inside the indicator, so a play or pause leaves the cover image alone
 @Composable
@@ -1150,7 +1154,9 @@ fun ItemThumbnail(
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
-    thumbnailRatio: Float = 1f
+    thumbnailRatio: Float = 1f,
+    /** Artists: initials drawn instead of the note while the row has no picture yet. */
+    fallbackText: String? = null,
 ) {
     val cropAlbumArt = LocalCropAlbumArt.current
 
@@ -1162,9 +1168,28 @@ fun ItemThumbnail(
             .clip(shape)
     ) {
         if (albumIndex == null) {
+            var imageFailed by remember(thumbnailUrl) { mutableStateOf(false) }
+            val showFallback = thumbnailUrl == null || imageFailed
             // Concord: a row Apple never gave artwork for (an upload with no embedded art) draws
             // the standard note instead of an empty square, so it reads as a song and not a fault
-            if (thumbnailUrl == null) {
+            if (showFallback && fallbackText != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        Text(
+                            text = fallbackText,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = (maxWidth.value * 0.34f).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            } else if (showFallback) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1184,6 +1209,7 @@ fun ItemThumbnail(
                     model = thumbnailUrl.resize(544, 544),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    onError = { imageFailed = true },
                     modifier = Modifier.fillMaxSize()
                 )
             }

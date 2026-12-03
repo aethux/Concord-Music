@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -70,6 +71,9 @@ constructor(
     private val importService: MusicImportService,
     private val cachedSongs: CachedSongs,
 ) : ViewModel() {
+
+    /** artists whose picture is being fetched right now, so a scrolling grid asks once */
+    private val resolvingArtistImages = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     val pinnedItems = database.speedDialDao.getAll()
         .map { pinned -> pinned.map { it.toYTItem() } }
@@ -218,11 +222,83 @@ constructor(
                 .onFailure { timber.log.Timber.w(it, "Reading local genres failed") }
         }
 
-        // Local artists are included: a downloaded song that never went into the library has
-        // artists the Library's list doesn't know about, and the Local tab shows them too.
+    }
+
+    /**
+     * One artist's picture, resolved when their row/tile actually comes on screen. The library's
+     * artists list used to ask for every missing picture at once, which is hundreds of lookups
+     * before the page fills; this does one per visible card and writes it to the row, so the list
+     * updates and the next visit has it.
+     */
+    fun ensureArtistImage(artistId: String) {
+        if (!resolvingArtistImages.add(artistId)) return
         viewModelScope.launch(Dispatchers.IO) {
-            combine(artists, local.artists) { library, local -> (library + local).distinctBy { it.id } }
-                .collect { refreshArtistImages(it) }
+            try {
+                val row = database.artist(artistId).first() ?: return@launch
+                val artist = row.artist
+                // an early import could keep Apple's `{w}x{h}` template, or an empty string: both
+                // draw nothing, so repair the URL before deciding the row has a picture
+                val repaired = com.mochyy.mochymusic.applesync.AppleCovers.sizedIfTemplate(artist.thumbnailUrl)
+                if (repaired != artist.thumbnailUrl) {
+                    database.query {
+                        update(
+                            artist.copy(
+                                thumbnailUrl = repaired,
+                                lastUpdateTime = LocalDateTime.now(),
+                            )
+                        )
+                    }
+                }
+                // an artist picture that is exactly one of their song covers is the old
+                // fill-from-songs fallback, not a photo: treat it as missing and look again
+                val songCovers = runCatching {
+                    database.artistSongsPreview(artistId, 6).first().mapNotNull { it.song.thumbnailUrl }
+                }.getOrDefault(emptyList())
+                val fromSongCover = repaired != null && songCovers.any { it == repaired }
+                val fresh = repaired != null && !fromSongCover &&
+                    Duration.between(artist.lastUpdateTime, LocalDateTime.now()) < Duration.ofDays(10)
+                if (fresh) return@launch
+
+                val preferred = ArtistImageResolver.resolveThumbnail(artist)
+                if (artist.id.startsWith("r.") || artist.id.all(Char::isDigit)) {
+                    if (preferred != null) {
+                        database.query {
+                            update(
+                                artist.copy(
+                                    thumbnailUrl = preferred,
+                                    lastUpdateTime = LocalDateTime.now(),
+                                )
+                            )
+                        }
+                    } else if (fromSongCover) {
+                        // the "photo" was a song cover and Apple gave no artist image: initials
+                        database.query {
+                            update(artist.copy(thumbnailUrl = null, lastUpdateTime = LocalDateTime.now()))
+                        }
+                    }
+                    return@launch
+                }
+                YouTube.artist(artist.id)
+                    .onSuccess { page -> database.query { update(artist, page, preferred) } }
+                    .onFailure {
+                        if (preferred != null) {
+                            database.query {
+                                update(
+                                    artist.copy(
+                                        thumbnailUrl = preferred,
+                                        lastUpdateTime = LocalDateTime.now(),
+                                    )
+                                )
+                            }
+                        } else if (fromSongCover) {
+                            database.query {
+                                update(artist.copy(thumbnailUrl = null, lastUpdateTime = LocalDateTime.now()))
+                            }
+                        }
+                    }
+            } finally {
+                resolvingArtistImages.remove(artistId)
+            }
         }
     }
 

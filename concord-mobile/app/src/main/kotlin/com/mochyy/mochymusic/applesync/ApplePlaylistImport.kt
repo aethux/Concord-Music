@@ -292,7 +292,7 @@ object ApplePlaylistImport {
             }
 
             if (missing.isNotEmpty()) {
-                extra += runCatching { writeMissing(database, missing) }.getOrDefault(0)
+                extra += runCatching { writeMissing(context, database, missing) }.getOrDefault(0)
             }
 
             runCatching {
@@ -424,17 +424,28 @@ object ApplePlaylistImport {
      * Written as songs, with `inLibrary` left null: the playlist is whole and the library's own
      * lists, counts and artists do not grow to include music nobody saved.
      */
-    private suspend fun writeMissing(database: MusicDatabase, songs: List<RemoteSong>): Int {
+    private suspend fun writeMissing(
+        context: android.content.Context,
+        database: MusicDatabase,
+        songs: List<RemoteSong>,
+    ): Int {
+        // split each credit line before the transaction: matching a name on Apple is a network call
+        val partsByCredit = HashMap<String, List<ArtistSplitter.Part>>()
+        songs.forEach { song ->
+            val credit = creditArtistName(song.artist).ifEmpty { "Unknown artist" }
+            if (partsByCredit[credit] == null) {
+                partsByCredit[credit] = ArtistSplitter.split(context, credit)
+            }
+        }
         val artistIds = HashMap<String, String>()
         var written = 0
         database.transaction {
             songs.forEach { song ->
                 val catalogId = song.catalogId ?: return@forEach
                 val songId = "AM_$catalogId"
-                val artistName = creditArtistName(song.artist).ifEmpty { "Unknown artist" }
-                val artistId = artistIds.getOrPut(artistName) {
-                    database.artistByName(artistName)?.id ?: ArtistEntity.generateArtistId()
-                }
+                val credit = creditArtistName(song.artist).ifEmpty { "Unknown artist" }
+                val parts = partsByCredit[credit].orEmpty()
+                    .ifEmpty { listOf(ArtistSplitter.Part(credit, null)) }
                 insert(
                     SongEntity(
                         id = songId,
@@ -447,9 +458,15 @@ object ApplePlaylistImport {
                         source = SongSource.Apple,
                     ),
                 )
-                // insert is IGNORE: an artist that already exists keeps what it has
-                insert(ArtistEntity(id = artistId, name = artistName))
-                insert(SongArtistMap(songId = songId, artistId = artistId, position = 0))
+                parts.forEachIndexed { position, part ->
+                    val key = part.appleId ?: part.name
+                    val artistId = artistIds.getOrPut(key) {
+                        part.appleId ?: (database.artistByName(part.name)?.id ?: ArtistEntity.generateArtistId())
+                    }
+                    // insert is IGNORE: an artist that already exists keeps what it has
+                    insert(ArtistEntity(id = artistId, name = part.name))
+                    insert(SongArtistMap(songId = songId, artistId = artistId, position = position))
+                }
                 written++
             }
         }

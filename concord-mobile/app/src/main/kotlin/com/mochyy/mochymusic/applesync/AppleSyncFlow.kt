@@ -65,7 +65,13 @@ object AppleSyncFlow {
         /** false for a quiet pass: no UI status, no card, no notification half-way state */
         report: Boolean = true,
         onPlaylistProgress: (Int, Int) -> Unit = { _, _ -> },
-    ): Summary =
+    ): Summary {
+        // one refresh at a time: a quiet worker and the manual service used to pull the same library
+        // together, and Apple answers that with 429s and a very slow page
+        if (!syncGate.tryLock()) {
+            return Summary(0, 0, 0, 0, 0, 0, 0, 0, 0, "A refresh is already running")
+        }
+        return try {
         withContext(Dispatchers.IO) {
             val startedAt = System.currentTimeMillis()
             val entry = EntryPointAccessors.fromApplication(
@@ -104,12 +110,22 @@ object AppleSyncFlow {
                     runCatching { AppleClient(pair).libraryArtists() }.getOrDefault(emptyList())
                 } ?: emptyList()
             }
-            timed("artist rows") { runCatching { AppleLibraryArtists.run(entry.database(), artists) } }
+            timed("artist rows") {
+                runCatching { AppleLibraryArtists.run(entry.database(), artists) }
+                // the same read already carries each library artist's catalogue twin; record the
+                // mapping here so opening a library artist never waits on a request or a search
+                runCatching {
+                    ArtistCatalogIds.remember(
+                        context.applicationContext,
+                        artists.mapNotNull { artist -> artist.catalogId?.let { artist.id to it } }.toMap(),
+                    )
+                }
+            }
 
             if (report) AppleSyncStatus.start("Reading Apple's library…")
             val pullTiming = PageTiming()
             val pulled = timed("library pull") {
-                AppleLibraryPull(dao, entry.tokens(), timing = pullTiming).run()
+                AppleLibraryPull(dao, entry.tokens(), timing = pullTiming, report = report).run()
             }
             // the split that decides whether the pull is the network or this phone's parsing
             phases["pull fetch"] = pullTiming.fetchMs.get()
@@ -117,8 +133,13 @@ object AppleSyncFlow {
             phases["pull ratings"] = pullTiming.ratingsMs.get()
             phases["pull save"] = pullTiming.saveMs.get()
             val songs = timed("library import") {
-                AppleImport(entry.database(), dao, entry.tokens(), animatedCovers)
-                    .run(pulled.remote, pulled.rated)
+                AppleImport(context.applicationContext, entry.database(), dao, entry.tokens(), animatedCovers)
+                    .run(pulled.remote, pulled.rated, report = report)
+            }
+            // songs that only arrived with a playlist are not in the pull above: split their
+            // combined credits too, so the Artists page shows the artists and not "A & B"
+            timed("artist split") {
+                runCatching { ArtistSplitRepair.run(context.applicationContext, entry.database()) }
             }
 
             // Apple is the library of record: a song it no longer lists leaves this library on the
@@ -169,11 +190,6 @@ object AppleSyncFlow {
                 Timber.tag("AppleSync").w("playlists did not import this run")
             }
 
-            // an artist Apple gives no picture for still gets a cover: the first of its library
-            // songs, the one Apple's own lists show. After the playlists, because that import can
-            // still create an artist row of its own.
-            timed("artist covers") { runCatching { entry.database().fillArtistCoversFromSongs() } }
-
             // Apple wins a duplicate, so the refresh itself folds any it can find instead of leaving
             // that until someone opens the review screen. Capped, and never fatal to the refresh.
             // Only when there is something to fold: a refresh that added nothing and left no song
@@ -189,6 +205,13 @@ object AppleSyncFlow {
             // an id creates one more, so this runs after every writer rather than beside them
             val mergedArtists = timed("artist merge") {
                 runCatching { AppleArtistMerge.run(entry.database()) }.getOrNull()?.merged ?: 0
+            }
+
+            // after the merge, because merging rows moves links onto a survivor that may carry the
+            // old fill-from-songs picture. Artist photos are resolved from Apple's artist page when
+            // their card comes on screen; this only clears the ones that were a song cover
+            timed("artist covers") {
+                runCatching { ArtistCoverRepair.run(entry.database()) }
             }
 
             val tookMs = System.currentTimeMillis() - startedAt
@@ -214,6 +237,13 @@ object AppleSyncFlow {
                 message = message,
             )
         }
+        } finally {
+            syncGate.unlock()
+        }
+    }
+
+    /** only one refresh runs at a time, whichever door it came through */
+    private val syncGate = kotlinx.coroutines.sync.Mutex()
 
     /**
      * The line a person reads after a refresh. It says what happened rather than what ran: "nothing

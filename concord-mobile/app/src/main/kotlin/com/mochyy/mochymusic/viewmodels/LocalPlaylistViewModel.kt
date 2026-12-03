@@ -38,7 +38,7 @@ import javax.inject.Inject
 class LocalPlaylistViewModel
 @Inject
 constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     database: MusicDatabase,
     private val syncUtils: SyncUtils,
     private val tokens: com.mochyy.mochymusic.applesync.AppleTokens,
@@ -62,7 +62,7 @@ constructor(
             if (_refreshing.value) return@launch
             _refreshing.value = true
             try {
-                com.mochyy.mochymusic.applesync.ApplePlaylistRefresh(database, tokens, pageCache)
+                com.mochyy.mochymusic.applesync.ApplePlaylistRefresh(context, database, tokens, pageCache)
                     .run(playlistId, remoteId)
             } catch (e: Exception) {
                 timber.log.Timber.tag("PlaylistRefresh").w(e, "could not re-read %s", remoteId)

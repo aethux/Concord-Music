@@ -42,6 +42,17 @@ object AppleCovers {
             ?.replace("{c}", "bb")
             ?.replace("{f}", "jpg")
 
+    /**
+     * A URL that may already be concrete: artist rows imported early kept Apple's template with
+     * `{w}x{h}` in it, which answers 400 and draws nothing. Fill it when it is still a template,
+     * leave a real URL alone, and drop a blank one.
+     */
+    fun sizedIfTemplate(url: String?, size: Int = 600): String? = when {
+        url.isNullOrBlank() -> null
+        url.contains("{w}") || url.contains("{h}") || url.contains("{f}") -> sized(url, size)
+        else -> url
+    }
+
     private fun dao(context: Context): AppleSyncDao =
         EntryPointAccessors
             .fromApplication(context.applicationContext, com.mochyy.mochymusic.applesync.di.AppleSongWritesEntryPoint::class.java)

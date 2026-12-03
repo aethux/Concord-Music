@@ -36,6 +36,7 @@ import com.mochyy.mochymusic.db.entities.PlayCountEntity
 import com.mochyy.mochymusic.db.entities.Playlist
 import com.mochyy.mochymusic.db.entities.PlaylistEntity
 import com.mochyy.mochymusic.db.entities.SongArtistLink
+import com.mochyy.mochymusic.db.entities.SongArtistName
 import com.mochyy.mochymusic.db.entities.ImportSession
 import com.mochyy.mochymusic.db.entities.ImportSessionSong
 import com.mochyy.mochymusic.db.entities.ImportedPlaylist
@@ -332,6 +333,21 @@ interface DatabaseDao {
     fun artistSongsPreview(
         artistId: String,
         previewSize: Int = 3,
+    ): Flow<List<Song>>
+
+    /**
+     * Concord: an artist's songs whatever their library state, used only to find the catalogue id
+     * behind a library (`r.…`) artist. A song that has left the library still names its artist in
+     * Apple's catalogue, and that is often the only copy that answers — Adele's library keeps just
+     * an upload, while `Lovesong` is the song that still carries her catalogue id.
+     */
+    @Transaction
+    @Query(
+        "SELECT song.* FROM song_artist_map JOIN song ON song_artist_map.songId = song.id WHERE artistId = :artistId LIMIT :limit",
+    )
+    fun artistSongsForResolution(
+        artistId: String,
+        limit: Int = 10,
     ): Flow<List<Song>>
 
     /** a library artist's songs, found by name: Apple's ids are not in our artist table */
@@ -1676,6 +1692,13 @@ interface DatabaseDao {
     @Query("SELECT songId, artistId FROM song_artist_map")
     fun songArtistLinks(): List<SongArtistLink>
 
+    /** every song's artist links with the name, for splitting a combined credit in place */
+    @Query(
+        "SELECT m.songId AS songId, m.artistId AS artistId, a.name AS name, m.position AS position " +
+            "FROM song_artist_map m JOIN artist a ON a.id = m.artistId",
+    )
+    fun songArtistNames(): List<SongArtistName>
+
     @Query("DELETE FROM song_artist_map WHERE songId = :songId")
     fun clearSongArtistLinks(songId: String)
 
@@ -1699,6 +1722,23 @@ interface DatabaseDao {
         """,
     )
     fun fillArtistCoversFromSongs()
+
+    /**
+     * Concord: every artist photo next to the covers of their own songs, for the repair that finds
+     * an old fill-from-songs picture. The two URLs are compared below the size segment, because
+     * Apple hands the same image at 600×600 to an artist row and 300×300 to the song.
+     */
+    @Query(
+        "SELECT a.id AS artistId, a.thumbnailUrl AS artistUrl, s.thumbnailUrl AS songUrl " +
+            "FROM artist a JOIN song_artist_map m ON m.artistId = a.id " +
+            "JOIN song s ON s.id = m.songId " +
+            "WHERE a.thumbnailUrl IS NOT NULL AND s.thumbnailUrl IS NOT NULL",
+    )
+    fun artistCoverPairs(): List<ArtistCoverPair>
+
+    /** Clears the photos the repair found, so the card resolves a real one or shows initials. */
+    @Query("UPDATE artist SET thumbnailUrl = NULL, lastUpdateTime = 0 WHERE id IN (:ids)")
+    fun clearArtistCovers(ids: List<String>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(song: SongEntity): Long
@@ -2292,6 +2332,13 @@ interface DatabaseDao {
         raw("PRAGMA wal_checkpoint(FULL)".toSQLiteQuery())
     }
 }
+
+/** One artist photo beside one of their song covers; see `artistCoverPairs`. */
+data class ArtistCoverPair(
+    val artistId: String,
+    val artistUrl: String,
+    val songUrl: String,
+)
 
 private val TIMESTAMP_NAME_REGEX = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
 

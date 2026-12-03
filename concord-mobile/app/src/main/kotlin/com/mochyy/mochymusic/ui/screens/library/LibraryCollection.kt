@@ -24,6 +24,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -345,6 +347,8 @@ fun <T> LibraryCollectionPage(
     roundCovers: Boolean = false,
     secondsOf: ((T) -> Int)? = null,
     rowWrapper: @Composable (item: T, row: @Composable () -> Unit) -> Unit = { _, row -> row() },
+    /** a row that just came on screen, for pages that resolve something for it lazily */
+    onVisible: ((T) -> Unit)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current
     val idle = remember { MutableStateFlow<MediaMetadata?>(null) }
@@ -382,10 +386,12 @@ fun <T> LibraryCollectionPage(
     val shown = layout
     // one list row, drawn the same at the top level and inside a folder card
     val listRow: @Composable (T, CollectionEntry) -> Unit = { item, entry ->
+        LaunchedEffect(entry.id) { onVisible?.invoke(item) }
         val active = entry.songId != null && entry.songId == nowPlaying.value?.id
         rowWrapper(item) {
             PlaylistTrackRow(
                 thumbnailUrl = entry.thumbnailUrl,
+                coverFallbackText = if (roundCovers) artistInitials(entry.title) else null,
                 title = entry.title,
                 subtitle = entry.subtitle.orEmpty(),
                 isActive = active,
@@ -532,6 +538,7 @@ fun <T> LibraryCollectionPage(
                     modifier = Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, bottom = 16.dp),
                 ) {
                     row.tiles.forEach { (item, entry) ->
+                        LaunchedEffect(entry.id) { onVisible?.invoke(item) }
                         CollectionTile(
                             entry = entry,
                             round = roundCovers,
@@ -623,12 +630,27 @@ internal fun CollectionTile(
                 .clip(shape)
                 .background(BoneColor),
         ) {
-            AsyncImage(
-                model = entry.thumbnailUrl?.resize(300, 300),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            var imageFailed by remember(entry.thumbnailUrl) { mutableStateOf(false) }
+            if (round && (entry.thumbnailUrl.isNullOrBlank() || imageFailed)) {
+                // an artist with no photo yet: initials instead of an empty circle
+                BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = artistInitials(entry.title),
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = (maxWidth.value * 0.3f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                AsyncImage(
+                    model = entry.thumbnailUrl?.resize(300, 300),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onError = { imageFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             if (entry.collaborative) {
                 CollaborativeMark(
                     modifier = Modifier
@@ -786,4 +808,13 @@ private fun <T> CollectionFolderCard(
             }
         }
     }
+}
+
+
+/** “Alan Walker” -> “AW”, “Måneskin” -> “M”: what an artist's cover shows until a photo exists. */
+internal fun artistInitials(name: String): String {
+    val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return "?"
+    val letters = words.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }
+    return if (letters.isEmpty()) "?" else letters.joinToString("")
 }

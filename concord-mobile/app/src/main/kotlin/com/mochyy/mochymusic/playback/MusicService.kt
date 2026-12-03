@@ -2080,6 +2080,8 @@ class MusicService :
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
+        /** the shuffle button was tapped: turn the shared mode on and start on a random song */
+        shuffle: Boolean = false,
     ) {
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
 
@@ -2087,7 +2089,7 @@ class MusicService :
             Timber.tag(TAG).w("playQueue called before player initialization, queuing request")
             scope.launch {
                 playerInitialized.first { it }
-                playQueue(queue, playWhenReady)
+                playQueue(queue, playWhenReady, shuffle)
             }
             return
         }
@@ -2098,10 +2100,10 @@ class MusicService :
             transport.startQueue(
                 song = queue.firstSongId,
                 ready = { status = readyQueue(queue) },
-                blend = { blendIntoQueue(queue) },
-            ) { startQueue(queue, playWhenReady = true, read = status) }
+                blend = { blendIntoQueue(queue, shuffle) },
+            ) { startQueue(queue, playWhenReady = true, read = status, shuffle = shuffle) }
         } else {
-            startQueue(queue, playWhenReady = false)
+            startQueue(queue, playWhenReady = false, shuffle = shuffle)
         }
     }
 
@@ -2141,6 +2143,7 @@ class MusicService :
         blend: Boolean = false,
         read: Queue.Status? = null,
         manual: List<MediaItem> = upcomingManualItems(),
+        shuffle: Boolean = false,
     ) {
         currentQueue = queue
         queueTitle = null
@@ -2149,7 +2152,8 @@ class MusicService :
         initialQueueLoading = true
         // on by default, like spotify: a new playlist keeps shuffling until shuffle is turned off
         val persistShuffleAcrossQueues = dataStore.get(PersistentShuffleAcrossQueuesKey, true)
-        if (!persistShuffleAcrossQueues) {
+        // a tapped shuffle is explicit: the setting may not overrule it
+        if (!persistShuffleAcrossQueues && !shuffle) {
             player.shuffleModeEnabled = false
         }
 
@@ -2162,7 +2166,7 @@ class MusicService :
         }
         scope.launch(SilentHandler) {
             try {
-                loadInitialQueue(queue, generation, playWhenReady, blend, read, manual)
+                loadInitialQueue(queue, generation, playWhenReady, blend, read, manual, shuffle)
             } finally {
                 if (generation == queueGeneration) {
                     initialQueueLoading = false
@@ -2180,6 +2184,7 @@ class MusicService :
         blend: Boolean = false,
         read: Queue.Status? = null,
         manual: List<MediaItem> = emptyList(),
+        shuffle: Boolean = false,
     ) {
         // read once only: a youtube queue moves on to its next page if it's asked twice
         val initialStatus = read ?: readQueue(queue)
@@ -2209,7 +2214,14 @@ class MusicService :
                 player.addMediaItems(items)
             }
         } else {
-            val startIndex = initialStatus.mediaItemIndex.coerceAtLeast(0)
+            // a tapped shuffle starts on a random song; a normal play starts where the queue says
+            val shuffleRequested = shuffle
+            val startIndex = if (shuffleRequested && initialStatus.items.isNotEmpty()) {
+                kotlin.random.Random.nextInt(initialStatus.items.size)
+            } else {
+                initialStatus.mediaItemIndex.coerceAtLeast(0)
+            }
+            val startPosition = if (shuffleRequested) 0L else initialStatus.position
             // the songs the user queued play right after the one the queue starts on, ahead of the rest of it
             val items = if (manual.isEmpty()) {
                 initialStatus.items
@@ -2218,15 +2230,20 @@ class MusicService :
                     addAll((startIndex + 1).coerceAtMost(size), manual)
                 }
             }
+            // turn the mode on before the items land, so they're read already shuffled; the setting
+            // may only clear it for a queue nobody asked to shuffle
+            if (shuffleRequested && !player.shuffleModeEnabled) {
+                player.shuffleModeEnabled = true
+            }
             // the old song played on while the queue was read; if nothing has stopped it since, the two cross over now
             if (blend && canBlendSkip()) {
-                val shuffle = player.shuffleModeEnabled
+                val shuffleOn = player.shuffleModeEnabled
                 crossfadeInto(blendLengthMs(), skipCurve = true) { next ->
-                    next.setMediaItems(items, startIndex, initialStatus.position)
+                    next.setMediaItems(items, startIndex, startPosition)
                 }
-                player.shuffleModeEnabled = shuffle
+                player.shuffleModeEnabled = shuffleOn
             } else {
-                player.setMediaItems(items, startIndex, initialStatus.position)
+                player.setMediaItems(items, startIndex, startPosition)
                 player.prepare()
                 player.playWhenReady = playWhenReady
             }
@@ -4954,7 +4971,7 @@ class MusicService :
     }
 
     // a song picked from a list: one the queue starts with crosses over at once, the rest of its queue loading in behind it
-    private fun blendIntoQueue(queue: Queue): Boolean {
+    private fun blendIntoQueue(queue: Queue, shuffle: Boolean = false): Boolean {
         if (!canBlendSkip()) return false
         crossfadeTriggerJob?.cancel()
         // read before the players swap, so the user's queue comes across in the order it was in
@@ -4963,7 +4980,7 @@ class MusicService :
         if (first != null) {
             crossfadeInto(blendLengthMs(), skipCurve = true) { it.setMediaItems(listOf(first.toMediaItem()) + manual) }
         }
-        startQueue(queue, playWhenReady = true, blend = true, manual = manual)
+        startQueue(queue, playWhenReady = true, blend = true, manual = manual, shuffle = shuffle)
         return true
     }
 

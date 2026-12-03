@@ -269,8 +269,9 @@ fun SelectionSongMenu(
                                     playerConnection.playQueue(
                                         ListQueue(
                                             title = context.getString(R.string.pc_selection),
-                                            items = songSelection.shuffled().map { it.toMediaItem() },
+                                            items = songSelection.map { it.toMediaItem() },
                                         ),
+                                        shuffle = true,
                                     )
                                     clearAction()
                                 }

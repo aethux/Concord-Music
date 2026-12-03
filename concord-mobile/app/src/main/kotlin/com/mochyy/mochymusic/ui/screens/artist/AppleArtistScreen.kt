@@ -218,14 +218,14 @@ fun AppleArtistScreen(
     fun play(list: List<Song>, shuffled: Boolean, startIndex: Int = 0) {
         // the player's shuffle, so the list keeps its own order and un-shuffling restores it
         if (list.isEmpty()) return
-        playerConnection.player.shuffleModeEnabled = shuffled
         val queue = list
         playerConnection.playQueue(
             ListQueue(
                 title = name,
                 items = queue.map { it.toMediaItem() },
-                startIndex = if (shuffled) 0 else startIndex.coerceIn(0, queue.size - 1),
-            )
+                startIndex = startIndex.coerceIn(0, queue.size - 1),
+            ),
+            shuffle = shuffled,
         )
     }
 
@@ -323,15 +323,8 @@ fun AppleArtistScreen(
                             onRadio = {
                                 scope.launch { viewModel.stationQueue()?.let { playerConnection.playQueue(it) } }
                             },
-                            onShuffle = {
-                                // one shuffle everywhere: lit, the circle turns the mode off and
-                                // keeps the playing queue's own order; dark, it starts shuffling
-                                if (playerConnection.player.shuffleModeEnabled) {
-                                    playerConnection.player.shuffleModeEnabled = false
-                                } else {
-                                    play(songs, shuffled = true)
-                                }
-                            },
+                            // one-shot: a new order and a random song every tap
+                            onShuffle = { play(songs, shuffled = true) },
                         )
                     }
                 }

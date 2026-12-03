@@ -101,13 +101,13 @@ fun HistoryScreen(
     fun playFrom(song: Song?, shuffled: Boolean = false) {
         if (allSongs.isEmpty()) return
         // the player's one shuffle: the history keeps its own order underneath
-        playerConnection.player.shuffleModeEnabled = shuffled
         playerConnection.playQueue(
             ListQueue(
                 title = title,
                 items = allSongs.map { it.toMediaItem() },
-                startIndex = if (shuffled) 0 else song?.let { allSongs.indexOf(it).coerceAtLeast(0) } ?: 0,
-            )
+                startIndex = song?.let { allSongs.indexOf(it).coerceAtLeast(0) } ?: 0,
+            ),
+            shuffle = shuffled,
         )
     }
 

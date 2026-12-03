@@ -1062,11 +1062,6 @@ fun PlaylistHeader(
     val useMinimal = compact || (side == null && playlistStyle == PlaylistStyle.MINIMAL)
     val useClassic = side == null && !compact && playlistStyle == PlaylistStyle.CLASSIC
 
-    // the one shuffle: lit from the player's mode, and a tap while lit turns that mode off
-    val playerConnection = LocalPlayerConnection.current
-    val shuffleOn = playerConnection?.uiState?.transportState
-        ?.collectAsState()?.value?.shuffleModeEnabled == true
-
     val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier.padding(
@@ -1125,18 +1120,12 @@ fun PlaylistHeader(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 PlayPill(isPlaying = isPlaying, onClick = onPlayClick)
                 Spacer(Modifier.width(9.dp))
+                // a one-shot: shuffle this list and play it. The on/off lives with the queue.
                 CircleAction(
                     icon = R.drawable.shuffle,
                     contentDescription = stringResource(R.string.shuffle),
-                    onClick = {
-                        if (shuffleOn) {
-                            playerConnection?.player?.shuffleModeEnabled = false
-                        } else {
-                            onShuffleClick()
-                        }
-                    },
+                    onClick = onShuffleClick,
                     spinOnClick = true,
-                    active = shuffleOn,
                 )
                 if (afterShuffle != null) {
                     Spacer(Modifier.width(4.dp))
@@ -1300,13 +1289,10 @@ internal fun CircleAction(
     contentDescription: String,
     onClick: () -> Unit,
     spinOnClick: Boolean = false,
-    active: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val spin = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    // the only toggle in a CircleAction is shuffle; everything else keeps the icon it was given
-    val shownIcon = if (active && icon == R.drawable.shuffle) R.drawable.shuffle_on else icon
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1325,7 +1311,7 @@ internal fun CircleAction(
             }
     ) {
         AnimatedContent(
-            targetState = shownIcon,
+            targetState = icon,
             transitionSpec = { glyphSwap() },
             label = "circleActionIcon",
         ) { res ->
@@ -1336,17 +1322,6 @@ internal fun CircleAction(
                 modifier = Modifier
                     .size(17.dp)
                     .graphicsLayer { rotationZ = spin.value * 360f },
-            )
-        }
-        // the same "on" mark the sheets use: a small dot, not a second, heavier glyph
-        if (active) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 5.dp, end = 5.dp)
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(PillContent),
             )
         }
     }

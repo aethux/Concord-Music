@@ -108,8 +108,10 @@ private fun ShelfAlbumsScreen(
     fun playAll(shuffle: Boolean) {
         val songs = albums.flatMap { it.songs }
         if (songs.isEmpty()) return
-        playerConnection.player.shuffleModeEnabled = shuffle
-        playerConnection.playQueue(ListQueue(title = shelf.label, items = songs.map { it.toMediaItem() }))
+        playerConnection.playQueue(
+            ListQueue(title = shelf.label, items = songs.map { it.toMediaItem() }),
+            shuffle = shuffle,
+        )
     }
 
     LibraryGridScreen(
@@ -133,16 +135,9 @@ private fun ShelfAlbumsScreen(
             }
         },
         // Every album here has its songs on hand, so these play them all for real: album by
-        // album, or every album's songs here shuffled together. The shuffle circle reflects the
-        // player's one mode, so a tap while it is lit turns the mode off instead of restarting.
+        // album, or every album's songs here shuffled together every tap, from a random album.
         onPlay = { playAll(shuffle = false) },
-        onShuffle = {
-            if (playerConnection.player.shuffleModeEnabled) {
-                playerConnection.player.shuffleModeEnabled = false
-            } else {
-                playAll(shuffle = true)
-            }
-        },
+        onShuffle = { playAll(shuffle = true) },
         modifier = modifier,
         pureBlack = pureBlack,
     )

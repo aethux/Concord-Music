@@ -472,14 +472,19 @@ fun LocalPlaylistScreen(
         }
     }
 
-    fun play(items: List<com.mochyy.mochymusic.db.entities.PlaylistSong>, startIndex: Int = 0) {
+    fun play(
+        items: List<com.mochyy.mochymusic.db.entities.PlaylistSong>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+    ) {
         val current = playlist ?: return
         playerConnection.playQueue(
             ListQueue(
                 title = current.playlist.name,
                 items = items.map { it.song.toMediaItem() },
                 startIndex = startIndex,
-            )
+            ),
+            shuffle = shuffle,
         )
         database.query { insert(PlaylistEvent(playlistId = current.id, timestamp = LocalDateTime.now())) }
     }
@@ -682,11 +687,8 @@ fun LocalPlaylistScreen(
                     onPlayClick = {
                         if (isThisQueue) playerConnection.togglePlayPause() else play(songs)
                     },
-                    onShuffleClick = {
-                        // the player's one shuffle: the list keeps its own order underneath
-                        playerConnection.player.shuffleModeEnabled = true
-                        play(songs)
-                    },
+                    // a one-shot: a new order and a random song every tap
+                    onShuffleClick = { play(songs, shuffle = true) },
                     isSaved = if (savedRemote) currentPlaylist.playlist.bookmarkedAt != null else null,
                     onSaveClick = {
                         database.query { update(currentPlaylist.playlist.toggleLike()) }

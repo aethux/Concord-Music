@@ -482,22 +482,18 @@ fun LibraryPlayBar(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // the one shuffle: the same mode the queue page, the song menu and the notification read
-    val playerConnection = LocalPlayerConnection.current
-    val shuffleOn = playerConnection?.uiState?.transportState
-        ?.collectAsState()?.value?.shuffleModeEnabled == true
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         com.mochyy.mochymusic.ui.component.detail.PlayPill(isPlaying = false, onClick = onPlay)
         Spacer(modifier = Modifier.width(9.dp))
+        // one-shot: shuffle this list and play it; the on/off stays with the queue
         com.mochyy.mochymusic.ui.component.detail.CircleAction(
             icon = R.drawable.shuffle,
             contentDescription = stringResource(R.string.shuffle),
             onClick = onMore,
             spinOnClick = true,
-            active = shuffleOn,
         )
     }
 }

@@ -143,7 +143,6 @@ fun LibrarySongsScreen(
         if (ordered.isEmpty()) return
         // one shuffle: the player's own mode, so the queue keeps its order and un-shuffling
         // gives it back (item 6)
-        playerConnection.player.shuffleModeEnabled = shuffle
         val queue = ordered
         playerConnection.playQueue(
             ListQueue(
@@ -151,6 +150,7 @@ fun LibrarySongsScreen(
                 items = queue.map { it.toMediaItem() },
                 startIndex = start?.let { queue.indexOf(it).coerceAtLeast(0) } ?: 0,
             ),
+            shuffle = shuffle,
         )
     }
 

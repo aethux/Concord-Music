@@ -171,8 +171,10 @@ private fun PageControlButton(block: PageBlock.Control, page: PageContext) {
         }
         PageControl.Shuffle -> songs.takeIf { it.isNotEmpty() && connection != null }?.let { list ->
             {
-                connection?.player?.shuffleModeEnabled = true
-                connection?.playQueue(ListQueue(title = page.subject.title.ifBlank { null }, items = list.map { it.toMediaItem() }, startIndex = list.indices.random()))
+                connection?.playQueue(
+                    ListQueue(title = page.subject.title.ifBlank { null }, items = list.map { it.toMediaItem() }),
+                    shuffle = true,
+                )
             }
         }
         PageControl.Original -> page.onOriginal

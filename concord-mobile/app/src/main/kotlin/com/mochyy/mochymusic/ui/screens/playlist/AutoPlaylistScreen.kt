@@ -299,10 +299,11 @@ fun AutoPlaylistScreen(
         }
     }
 
-    fun playAll(items: List<Song>, startIndex: Int = 0) {
+    fun playAll(items: List<Song>, startIndex: Int = 0, shuffle: Boolean = false) {
         rememberLikedPlay()
         playerConnection.playQueue(
-            ListQueue(title = playlist, items = items.map { it.toMediaItem() }, startIndex = startIndex)
+            ListQueue(title = playlist, items = items.map { it.toMediaItem() }, startIndex = startIndex),
+            shuffle = shuffle,
         )
     }
 
@@ -484,11 +485,8 @@ fun AutoPlaylistScreen(
                     onPlayClick = {
                         if (isThisQueue) playerConnection.togglePlayPause() else playAll(current)
                     },
-                    onShuffleClick = {
-                        // the player's one shuffle: the list keeps its own order underneath
-                        playerConnection.player.shuffleModeEnabled = true
-                        playAll(current)
-                    },
+                    // a one-shot: a new order and a random song every tap
+                    onShuffleClick = { playAll(current, shuffle = true) },
                     sortControl = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isLiked) {

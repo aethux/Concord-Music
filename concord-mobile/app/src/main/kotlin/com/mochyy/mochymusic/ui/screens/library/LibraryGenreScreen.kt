@@ -73,7 +73,6 @@ fun LibraryGenreScreen(navController: NavController) {
     fun play(start: Song?, shuffle: Boolean) {
         if (songs.isEmpty()) return
         // the player's shuffle, not a pre-shuffled list
-        playerConnection.player.shuffleModeEnabled = shuffle
         val ordered = songs
         playerConnection.playQueue(
             ListQueue(
@@ -81,6 +80,7 @@ fun LibraryGenreScreen(navController: NavController) {
                 items = ordered.map { it.toMediaItem() },
                 startIndex = start?.let { ordered.indexOf(it).coerceAtLeast(0) } ?: 0,
             ),
+            shuffle = shuffle,
         )
     }
 

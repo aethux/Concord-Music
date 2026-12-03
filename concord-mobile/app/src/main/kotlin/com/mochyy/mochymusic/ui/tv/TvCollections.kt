@@ -84,7 +84,7 @@ internal fun TvAlbumScreen(viewModel: AlbumViewModel = hiltViewModel(), transfor
         onPlay = { index, shuffled ->
             val withSongs = current ?: return@TvTrackListPage
             // an album plays on into its radio when it ends, the same as on the phone
-            player?.playQueue(if (shuffled) LocalAlbumRadio(withSongs.copy(songs = withSongs.songs.shuffled())) else LocalAlbumRadio(withSongs, startIndex = index))
+            player?.playQueue(LocalAlbumRadio(withSongs, startIndex = index), shuffle = shuffled)
         },
     )
 }

@@ -156,7 +156,6 @@ fun LibraryRecentlyAddedScreen(
     fun play(start: Song?, shuffle: Boolean) {
         if (songs.isEmpty()) return
         // the player's shuffle: the page's own order stays underneath
-        playerConnection.player.shuffleModeEnabled = shuffle
         val ordered = songs
         playerConnection.playQueue(
             ListQueue(
@@ -164,6 +163,7 @@ fun LibraryRecentlyAddedScreen(
                 items = ordered.map { it.toMediaItem() },
                 startIndex = start?.let { ordered.indexOf(it).coerceAtLeast(0) } ?: 0,
             ),
+            shuffle = shuffle,
         )
     }
 
@@ -185,15 +185,8 @@ fun LibraryRecentlyAddedScreen(
             .union(WindowInsets.ime).asPaddingValues(),
         isPlaying = isThisQueue && isPlaying.value,
         onPlayClick = { if (isThisQueue) playerConnection.togglePlayPause() else play(null, shuffle = false) },
-        onShuffleClick = {
-            // the circle is the player's one shuffle: lit, a tap turns it off and leaves the
-            // queue's own order in place; dark, it starts this page shuffled
-            if (playerConnection.player.shuffleModeEnabled) {
-                playerConnection.player.shuffleModeEnabled = false
-            } else {
-                play(null, shuffle = true)
-            }
-        },
+        // a one-shot: a new order and a random song every tap
+        onShuffleClick = { play(null, shuffle = true) },
         query = query,
         onQueryChange = { query = it },
         searchPlaceholder = stringResource(R.string.lib_recent_search),

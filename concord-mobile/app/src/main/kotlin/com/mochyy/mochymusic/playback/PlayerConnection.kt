@@ -382,13 +382,13 @@ class PlayerConnection(
         ).remoteControl()
     }
 
-    fun playQueue(queue: Queue) {
+    fun playQueue(queue: Queue, shuffle: Boolean = false) {
         if (remote?.takeQueue(queue) == true) return
         if (!playerReadinessFlow.value) {
             Timber.tag(TAG).w("playQueue called before player ready; delegating to service")
         }
         try {
-            service.playQueue(queue)
+            service.playQueue(queue, shuffle = shuffle)
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error in playQueue")
             throw e

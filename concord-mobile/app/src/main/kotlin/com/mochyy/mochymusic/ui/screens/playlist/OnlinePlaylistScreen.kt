@@ -289,16 +289,16 @@ fun OnlinePlaylistScreen(
                             )
                         }
                     },
+                    // a one-shot: a new order and a random song every tap
                     onShuffleClick = {
-                        // the player's one shuffle: the playlist keeps its fetched order underneath
-                        playerConnection.player.shuffleModeEnabled = true
                         playerConnection.playQueue(
                             YouTubePlaylistQueue(
                                 playlistId = currentPlaylist.id,
                                 playlistTitle = currentPlaylist.title,
                                 initialSongs = songs,
                                 initialContinuation = viewModel.continuation
-                            )
+                            ),
+                            shuffle = true,
                         )
                     },
                     isSaved = if (isEditableRemote) null else dbPlaylist?.playlist?.bookmarkedAt != null,

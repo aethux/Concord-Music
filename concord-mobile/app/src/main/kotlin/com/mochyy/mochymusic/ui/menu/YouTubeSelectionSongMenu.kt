@@ -243,8 +243,9 @@ fun YouTubeSelectionSongMenu(
                             playerConnection.playQueue(
                                 ListQueue(
                                     title = context.getString(R.string.queue_all_songs),
-                                    items = songSelection.shuffled().map { it.toMediaItem() },
+                                    items = songSelection.map { it.toMediaItem() },
                                 ),
+                                shuffle = true,
                             )
                             clearAction()
                             onDismiss()

@@ -167,14 +167,14 @@ fun ArtistItemsScreen(
     fun playSongs(start: SongItem? = null, shuffled: Boolean = false) {
         if (songs.isEmpty()) return
         // the player's shuffle keeps the list's own order underneath
-        playerConnection.player.shuffleModeEnabled = shuffled
         val list = songs
         playerConnection.playQueue(
             ListQueue(
                 title = heading,
                 items = list.map { it.toMediaItem() },
                 startIndex = start?.let { list.indexOf(it).coerceAtLeast(0) } ?: 0,
-            )
+            ),
+            shuffle = shuffled,
         )
     }
 

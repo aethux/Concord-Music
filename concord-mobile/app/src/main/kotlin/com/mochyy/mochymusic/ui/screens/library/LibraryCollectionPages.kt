@@ -72,8 +72,7 @@ private fun CoroutineScope.playGathered(player: PlayerConnection?, title: String
         }
         // the player's own shuffle: the queue keeps its natural order underneath, so turning
         // shuffle off gives that order back instead of leaving the mixed one behind
-        player.player.shuffleModeEnabled = shuffle
-        if (items.isNotEmpty()) player.playQueue(ListQueue(title = title, items = items))
+        if (items.isNotEmpty()) player.playQueue(ListQueue(title = title, items = items), shuffle = shuffle)
     }
 }
 

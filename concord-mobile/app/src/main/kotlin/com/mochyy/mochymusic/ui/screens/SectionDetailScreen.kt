@@ -164,7 +164,6 @@ fun SectionDetailScreen(
 
     fun playAll(startItem: Any? = null, shuffled: Boolean = false) {
         // the player's shuffle for both kinds of row, so the order underneath survives
-        playerConnection.player.shuffleModeEnabled = shuffled
         if (localSongs.isNotEmpty()) {
             val list = localSongs
             playerConnection.playQueue(
@@ -172,7 +171,8 @@ fun SectionDetailScreen(
                     title = title,
                     items = list.map { it.toMediaItem() },
                     startIndex = (startItem as? Song)?.let { list.indexOf(it).coerceAtLeast(0) } ?: 0,
-                )
+                ),
+                shuffle = shuffled,
             )
         } else if (ytSongs.isNotEmpty()) {
             val list = ytSongs
@@ -181,7 +181,8 @@ fun SectionDetailScreen(
                     title = title,
                     items = list.map { it.toMediaMetadata().toMediaItem() },
                     startIndex = (startItem as? SongItem)?.let { list.indexOf(it).coerceAtLeast(0) } ?: 0,
-                )
+                ),
+                shuffle = shuffled,
             )
         }
     }

@@ -427,10 +427,6 @@ internal fun ArtistActions(
     /** shuffles the artist's songs, when the page has songs to shuffle */
     onShuffle: (() -> Unit)? = null,
 ) {
-    // the one shuffle: the same mode the queue page, the song menu and the notification read
-    val playerConnection = LocalPlayerConnection.current
-    val shuffleOn = playerConnection?.uiState?.transportState
-        ?.collectAsState()?.value?.shuffleModeEnabled == true
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         if (showSubscribe) {
             CircleAction(
@@ -451,11 +447,11 @@ internal fun ArtistActions(
         }
         if (onShuffle != null) {
             Spacer(Modifier.width(if (showSubscribe) 4.dp else 9.dp))
+            // one-shot: shuffle this artist and play it; the on/off stays with the queue
             CircleAction(
                 icon = R.drawable.shuffle,
                 contentDescription = stringResource(R.string.shuffle),
                 onClick = onShuffle,
-                active = shuffleOn,
             )
         }
         Spacer(Modifier.width(if (showSubscribe) 4.dp else 9.dp))

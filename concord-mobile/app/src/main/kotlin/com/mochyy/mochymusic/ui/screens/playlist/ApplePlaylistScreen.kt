@@ -110,13 +110,13 @@ fun ApplePlaylistScreen(
     fun play(startIndex: Int, shuffled: Boolean) {
         if (songs.isEmpty()) return
         // the player's one shuffle: the list keeps its own order underneath
-        playerConnection.player.shuffleModeEnabled = shuffled
         playerConnection.playQueue(
             ListQueue(
                 title = current?.name,
                 items = songs.map { it.toMediaItem() },
-                startIndex = if (shuffled) 0 else startIndex.coerceIn(0, songs.size - 1),
-            )
+                startIndex = startIndex.coerceIn(0, songs.size - 1),
+            ),
+            shuffle = shuffled,
         )
     }
 

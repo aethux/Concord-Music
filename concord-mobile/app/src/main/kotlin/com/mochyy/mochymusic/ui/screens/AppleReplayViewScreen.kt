@@ -160,7 +160,6 @@ private fun ReplayViewList(view: AppleReplayView, navController: NavController) 
             item(key = "play_actions") {
                 ReplayPlayActions(
                     onPlay = {
-                        playerConnection.player.shuffleModeEnabled = false
                         playerConnection.playQueue(
                             ListQueue(
                                 title = view.title,
@@ -170,13 +169,13 @@ private fun ReplayViewList(view: AppleReplayView, navController: NavController) 
                         )
                     },
                     onShuffle = {
-                        playerConnection.player.shuffleModeEnabled = true
                         playerConnection.playQueue(
                             ListQueue(
                                 title = view.title,
                                 items = songQueue.map { it.asMediaItem() },
                                 startIndex = 0,
                             ),
+                            shuffle = true,
                         )
                     },
                 )

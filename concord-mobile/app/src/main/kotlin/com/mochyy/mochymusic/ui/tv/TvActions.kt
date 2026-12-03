@@ -97,14 +97,18 @@ internal class TvActions(
 
     fun playSongs(songs: List<Song>, startIndex: Int = 0, title: String? = null, shuffled: Boolean = false) {
         if (songs.isEmpty()) return
-        val list = if (shuffled) songs.shuffled() else songs
-        player()?.playQueue(ListQueue(title = title, items = list.map { it.toMediaItem() }, startIndex = if (shuffled) 0 else startIndex))
+        player()?.playQueue(
+            ListQueue(title = title, items = songs.map { it.toMediaItem() }, startIndex = startIndex),
+            shuffle = shuffled,
+        )
     }
 
     fun playItems(songs: List<SongItem>, startIndex: Int = 0, title: String? = null, shuffled: Boolean = false) {
         if (songs.isEmpty()) return
-        val list = if (shuffled) songs.shuffled() else songs
-        player()?.playQueue(ListQueue(title = title, items = list.map { it.toMediaItem() }, startIndex = if (shuffled) 0 else startIndex))
+        player()?.playQueue(
+            ListQueue(title = title, items = songs.map { it.toMediaItem() }, startIndex = startIndex),
+            shuffle = shuffled,
+        )
     }
 
     fun playNext(song: TvSongRef) = player()?.playNext(song.mediaItem())

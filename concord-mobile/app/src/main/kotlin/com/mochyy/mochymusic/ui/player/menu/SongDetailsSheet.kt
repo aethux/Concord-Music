@@ -104,17 +104,15 @@ fun SongDetailsSheet(
                     // three. One with no id (a local file) has no page to open, so it isn't offered.
                     song.artists.filter { !it.id.isNullOrBlank() }.forEach { artist ->
                         val artistId = artist.id!!
-                        val avatar by rememberArtistAvatar(artistId)
-                        // an Apple artist keeps no picture in our tables, so its name asks Apple
-                        val appleAvatar = com.mochyy.mochymusic.ui.component.detail.rememberAppleArtistAvatar(artist.name)
+                        val avatar by rememberArtistAvatar(artistId, artist.name)
                         DetailRow(
                             title = stringResource(R.string.ps_details_view, artist.name),
                             onClick = { onOpenArtist(artistId) },
                         ) {
                             DetailImage(
-                                // the artist's own photo once Apple has answered; the song's cover
-                                // until then, so the row is never a bare person glyph
-                                url = avatar ?: appleAvatar ?: song.thumbnailUrl?.resize(120, 120),
+                                // the artist's own photo, fetched here if the row has none; a song
+                                // cover in an artist's circle reads as the wrong person
+                                url = avatar,
                                 shape = CircleShape,
                                 placeholder = R.drawable.person,
                             )
@@ -333,14 +331,51 @@ private val ArtistAvatars = ConcurrentHashMap<String, String>()
  * The artist's own photo for [artistId]: the library's copy if the artist is in it, otherwise the
  * one on their YouTube Music page. null until (or unless) one is found.
  */
+/**
+ * An artist's own picture for this row, fetched the first time the row is drawn and written back
+ * to the artist, so the next sheet, card or grid already has it. The catalogue id recorded by the
+ * sync is tried first; a name search is the last resort because it can sit in a rate-limit retry,
+ * which is what made the row sit on the song's cover until the artist was opened by hand.
+ */
 @Composable
-private fun rememberArtistAvatar(artistId: String): State<String?> {
+private fun rememberArtistAvatar(artistId: String, name: String): State<String?> {
     val database = LocalDatabase.current
-    return produceState(initialValue = ArtistAvatars[artistId], artistId) {
+    val context = LocalContext.current
+    return produceState(initialValue = ArtistAvatars[artistId], artistId, name) {
         if (value != null) return@produceState
         val url = withContext(Dispatchers.IO) {
-            database.artist(artistId).first()?.artist?.thumbnailUrl
-                ?: YouTube.artist(artistId).getOrNull()?.artist?.thumbnail
+            val row = database.artist(artistId).first()?.artist
+            row?.thumbnailUrl?.let { return@withContext it }
+            val entry = runCatching {
+                dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    context.applicationContext,
+                    com.mochyy.mochymusic.ui.component.detail.AppleCreatorsEntryPoint::class.java,
+                )
+            }.getOrNull()
+            val tokens = entry?.appleTokens()?.read()
+            val client = tokens?.let { com.mochyy.mochymusic.applesync.AppleClient(it, entry.pageCache()) }
+            val catalogueId = if (artistId.startsWith("r.")) {
+                com.mochyy.mochymusic.applesync.ArtistCatalogIds.get(context, artistId)
+            } else {
+                artistId
+            }
+            suspend fun pageOf(id: String?): String? = id?.takeIf { it.isNotBlank() }?.let { key ->
+                client?.let { c -> runCatching { c.artistPage(key)?.artworkUrl }.getOrNull() }
+            }
+            // only ask the name when the id produced nothing: the search can sit in a 429 retry
+            val fromApple = pageOf(catalogueId)
+                ?: client?.let { c -> runCatching { c.artistIdByName(name) }.getOrNull() }?.let { pageOf(it) }
+            val resolved = fromApple
+                ?: row?.let { com.mochyy.mochymusic.utils.ArtistImageResolver.resolveThumbnail(it) }
+            if (resolved != null && row != null) {
+                val sized = com.mochyy.mochymusic.applesync.AppleCovers.sizedIfTemplate(resolved) ?: resolved
+                database.query {
+                    update(row.copy(thumbnailUrl = sized, lastUpdateTime = java.time.LocalDateTime.now()))
+                }
+                sized
+            } else {
+                null
+            }
         }?.resize(120, 120)
         if (url != null) {
             ArtistAvatars[artistId] = url

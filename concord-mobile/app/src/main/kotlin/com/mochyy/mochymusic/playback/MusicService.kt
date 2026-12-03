@@ -481,17 +481,39 @@ class MusicService :
     lateinit var playerVolume: MutableStateFlow<Float>
     val isMuted = MutableStateFlow(false)
 
-    fun toggleMute() {
-        val newMutedState = !isMuted.value
-        isMuted.value = newMutedState
+    /**
+     * Concord: true while a music video is on screen and its own audio is the one heard. The song
+     * keeps playing (and its position keeps advancing) but silent, so turning the video off brings
+     * back the same stream and place it would have been at anyway.
+     */
+    val videoAudio = MutableStateFlow(false)
 
-        player.volume = if (newMutedState) 0f else playerVolume.value
+    /** What the video's own soundtrack is, for the player's format badge. */
+    val videoAudioFacts = MutableStateFlow<com.mochyy.mochymusic.playback.StreamFacts?>(null)
+
+    /** The video's own clock and length while it carries the sound; null when the song does. */
+    val videoTimeline = MutableStateFlow<Pair<Long, Long>?>(null)
+
+    /** Where a seek on that bar goes: the video, because it is the stream being heard. */
+    @Volatile var videoSeek: ((Long) -> Unit)? = null
+
+    fun setVideoAudio(on: Boolean, facts: com.mochyy.mochymusic.playback.StreamFacts? = null) {
+        if (videoAudio.value != on) {
+            videoAudio.value = on
+            player.volume = targetVolume()
+            if (!on) videoTimeline.value = null
+        }
+        videoAudioFacts.value = facts.takeIf { on }
+    }
+
+    fun toggleMute() {
+        isMuted.value = !isMuted.value
+        player.volume = targetVolume()
     }
 
     fun setMuted(muted: Boolean) {
         isMuted.value = muted
-
-        player.volume = if (muted) 0f else playerVolume.value
+        player.volume = targetVolume()
     }
 
     /** audio pass's "turn these off": every setting that keeps songs off the exclusive output goes back to neutral, remembering how it was */
@@ -625,9 +647,24 @@ class MusicService :
     // where songId's recording sits inside videoId's, found by listening to both; null when they don't share it
     suspend fun matchSongToVideo(songId: String, videoId: String): com.mochyy.mochymusic.lyrics.SongVideoMap? {
         val current = withContext(Dispatchers.Main) { player.currentMediaItem }
-        fun sourceOf(id: String): com.mochyy.mochymusic.lyrics.VideoAudioSync.Source {
+        suspend fun sourceOf(id: String): com.mochyy.mochymusic.lyrics.VideoAudioSync.Source {
             if (current != null && current.mediaId == id) {
                 val (uri, key) = lyricsAudioSource(current)
+                // Apple plays a song from an HLS playlist (a data: URI); MediaExtractor cannot
+                // read one, so listen to the song's matched YouTube recording instead — the same
+                // performance, and the analyser only needs where the video sits against it
+                if (uri.scheme == "data") {
+                    val twin = com.mochyy.mochymusic.applesync.AppleVideoReference
+                        .matchedYoutubeIdFor(this, id)
+                    if (twin != null && twin != videoId) {
+                        return com.mochyy.mochymusic.lyrics.VideoAudioSync.Source(
+                            twin.toUri(),
+                            twin,
+                            listeningOnly = true,
+                        )
+                    }
+                    return com.mochyy.mochymusic.lyrics.VideoAudioSync.Source(uri, key, listeningOnly = false)
+                }
                 return com.mochyy.mochymusic.lyrics.VideoAudioSync.Source(uri, key, listeningOnly = false)
             }
             return com.mochyy.mochymusic.lyrics.VideoAudioSync.Source(id.toUri(), id, listeningOnly = true)
@@ -662,9 +699,15 @@ class MusicService :
     private fun lyricsAudioSource(item: androidx.media3.common.MediaItem): Pair<android.net.Uri, String> {
         val stream = playingStreams[item.mediaId]
         if (stream != null && !stream.isHls && !stream.isDash && stream.widevineLicense == null && stream.decryptionKey == null) {
-            return stream.streamUrl.toUri() to (stream.cacheKey ?: item.mediaId)
+            // the link is already resolved. With no provider cache key (an Apple song has none) the
+            // media id is not an address, and handing it over as the key made the data source look
+            // the song up again: for an Apple id that ended at "YouTube wouldn't stream this song",
+            // so the analyser heard nothing and the video ran out of step.
+            return stream.streamUrl.toUri() to (stream.cacheKey ?: stream.streamUrl)
         }
-        return (item.localConfiguration?.uri ?: item.mediaId.toUri()) to item.mediaId
+        val uri = item.localConfiguration?.uri ?: item.mediaId.toUri()
+        val key = if (uri.scheme == "http" || uri.scheme == "https") uri.toString() else item.mediaId
+        return uri to key
     }
 
     /** A sync that finished with its sheet closed says how it went in the banner. */
@@ -1047,8 +1090,8 @@ class MusicService :
                 }
         }
 
-        combine(playerVolume, isMuted) { volume, muted ->
-            if (muted) 0f else volume
+        combine(playerVolume, isMuted, videoAudio) { volume, muted, video ->
+            if (muted || video) 0f else volume
         }.collectLatest(scope) {
             // a running pause or skip fade sets the volume itself each frame, scaled by this; so does a
             // crossfade, and setting it here mid-blend jumped the new song straight to full
@@ -1593,7 +1636,7 @@ class MusicService :
                     }
                 }
 
-                player.volume = if (isMuted.value) 0f else playerVolume.value
+                player.volume = targetVolume()
                 lastAudioFocusState = focusChange
             }
 
@@ -1620,14 +1663,14 @@ class MusicService :
                 hasAudioFocus = false
                 wasPlayingBeforeAudioFocusLoss = player.isPlaying
                 if (player.isPlaying) {
-                    player.volume = if (isMuted.value) 0f else (playerVolume.value * 0.2f)
+                    player.volume = if (videoAudio.value) 0f else (playerVolume.value * 0.2f)
                 }
                 lastAudioFocusState = focusChange
             }
 
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK -> {
                 hasAudioFocus = true
-                player.volume = if (isMuted.value) 0f else playerVolume.value
+                player.volume = targetVolume()
                 lastAudioFocusState = focusChange
             }
         }
@@ -1635,7 +1678,7 @@ class MusicService :
 
     /** the volume the playing song should be at now: the user's, nothing while muted, a fifth while ducked */
     private fun targetVolume(): Float = when {
-        isMuted.value -> 0f
+        isMuted.value || videoAudio.value -> 0f
         !hasAudioFocus && lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> playerVolume.value * 0.2f
         else -> playerVolume.value
     }
@@ -1660,7 +1703,7 @@ class MusicService :
         // granted straight back after a duck: no GAIN callback follows, and the player stayed
         // at a fifth of its volume for good
         if (hasAudioFocus && lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            player.volume = if (isMuted.value) 0f else playerVolume.value
+            player.volume = targetVolume()
             lastAudioFocusState = AudioManager.AUDIOFOCUS_GAIN
         }
         return hasAudioFocus
@@ -1683,7 +1726,7 @@ class MusicService :
         abandonAudioFocus()
         wasPlayingBeforeAudioFocusLoss = false
         if (lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            player.volume = if (isMuted.value) 0f else playerVolume.value
+            player.volume = targetVolume()
         }
         lastAudioFocusState = AudioManager.AUDIOFOCUS_NONE
         callWatcher.start()
@@ -5668,7 +5711,7 @@ class MusicService :
         // not while casting or mid-crossmix, which drive the volume themselves, nor into an untouched dac, where a pause played on at full volume through the fade (issue 191)
         override fun canFade(): Boolean =
             castConnectionHandler?.isCasting?.value != true && !crossmixDirector.isTransitioning && fadingPlayer == null &&
-                audioPass.status.value !is AudioPass.Status.Playing
+                audioPass.status.value !is AudioPass.Status.Playing && !videoAudio.value
 
         override fun beatMsFor(mediaId: String?): Double? =
             mediaId?.let { crossmixAnalysisRepository.cached(it)?.bpm }?.takeIf { it in 40f..240f }?.let { 60_000.0 / it }

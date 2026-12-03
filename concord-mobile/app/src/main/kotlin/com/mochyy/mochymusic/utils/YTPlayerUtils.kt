@@ -891,6 +891,16 @@ object YTPlayerUtils {
             ?: response.videoDetails?.lengthSeconds?.toLongOrNull()?.times(1000L)
             ?: 0L
         val sharpTracks = pickSharpFamily(streaming.adaptiveFormats, tracks.last().lines).mapNotNull { trackOf(it) }
+        // the video's own sound, so video mode can play it instead of muting the picture over the
+        // song. Opus first: it is YouTube's own soundtrack, and the player's badge then says what is
+        // really being heard instead of the Apple codec underneath.
+        val audio = streaming.adaptiveFormats
+            .filter { it.mimeType?.startsWith("audio/") == true }
+            .sortedByDescending { format ->
+                (if (format.mimeType?.contains("webm") == true) 1_000_000 else 0) + (format.bitrate ?: 0)
+            }
+            .firstOrNull { it.initRange != null && it.indexRange != null }
+            ?.let { trackOf(it) }
         return VideoStreams(
             videoId = videoId,
             tracks = tracks,
@@ -898,6 +908,7 @@ object YTPlayerUtils {
             expiresAtMs = System.currentTimeMillis() + streaming.expiresInSeconds * 1000L,
             durationMs = durationMs,
             sharpTracks = sharpTracks,
+            audio = audio,
         )
     }
 

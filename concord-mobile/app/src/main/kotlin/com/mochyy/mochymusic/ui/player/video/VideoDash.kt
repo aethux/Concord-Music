@@ -6,7 +6,7 @@ import java.util.Locale
 
 // a dash manifest written from the sizes youtube handed us, so exoplayer can fetch small pieces and change size on its own
 internal object VideoDash {
-    fun manifest(family: List<VideoTrack>, durationMs: Long): String? {
+    fun manifest(family: List<VideoTrack>, durationMs: Long, audio: VideoTrack? = null): String? {
         if (!family.chunked || durationMs <= 0L) return null
         // one codec per manifest, the player can only glide between sizes of the same kind
         val mimeType = family.first().mimeType
@@ -33,7 +33,21 @@ internal object VideoDash {
                 append("<Initialization range=\"").append(init.first).append('-').append(init.last).append("\"/>")
                 append("</SegmentBase></Representation>")
             }
-            append("</AdaptationSet></Period></MPD>")
+            append("</AdaptationSet>")
+            if (audio != null) {
+                val init = audio.initRange ?: return@buildString
+                val index = audio.indexRange ?: return@buildString
+                append("<AdaptationSet id=\"1\" contentType=\"audio\" mimeType=\"").append(escape(audio.mimeType))
+                append("\" subsegmentAlignment=\"true\" subsegmentStartsWithSAP=\"1\">")
+                append("<Representation id=\"").append(audio.itag)
+                append("\" codecs=\"").append(escape(audio.codecs))
+                append("\" bandwidth=\"").append(audio.bitrate).append("\">")
+                append("<BaseURL>").append(escape(audio.url)).append("</BaseURL>")
+                append("<SegmentBase indexRange=\"").append(index.first).append('-').append(index.last).append("\">")
+                append("<Initialization range=\"").append(init.first).append('-').append(init.last).append("\"/>")
+                append("</SegmentBase></Representation></AdaptationSet>")
+            }
+            append("</Period></MPD>")
         }
     }
 

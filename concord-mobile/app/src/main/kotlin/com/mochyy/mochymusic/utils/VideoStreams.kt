@@ -15,7 +15,12 @@ data class VideoStreams(
     val durationMs: Long,
     // the same picture past what tracks reach (1440p, 4k), which youtube only serves as vp9 or av1; empty when this phone can't decode it in hardware
     val sharpTracks: List<VideoTrack> = emptyList(),
+    // the video's own soundtrack, so video mode can carry its sound instead of the song's
+    val audio: VideoTrack? = null,
 ) {
+    /** true when the picture and its audio can be fetched in pieces together */
+    val hasAudio: Boolean get() = audio?.chunked == true
+
     // a minute early, so a video that is just starting doesn't run into a dead link halfway
     val isExpired: Boolean get() = System.currentTimeMillis() > expiresAtMs - 60_000L
 

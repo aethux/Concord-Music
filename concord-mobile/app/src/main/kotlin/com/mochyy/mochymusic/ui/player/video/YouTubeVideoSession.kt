@@ -199,9 +199,28 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     // where the song says the picture should be (null: wherever it is), read on the main thread just now
-    fun sync(targetMs: Long?, songSpeed: Float, playing: Boolean) {
+    fun sync(targetMs: Long?, songSpeed: Float, playing: Boolean, nudge: Boolean = true) {
         val sampledAt = SystemClock.elapsedRealtime()
-        handler.post { syncNow(targetMs, songSpeed, playing, sampledAt) }
+        handler.post { syncNow(targetMs, songSpeed, playing, sampledAt, nudge) }
+    }
+
+    /**
+     * Concord: the video's own soundtrack. Off while the song plays underneath it; on while the
+     * video is the thing being heard, so picture and sound come from one stream and cannot drift.
+     */
+    fun setAudio(on: Boolean) = handler.post {
+        audioOn = on
+        player?.volume = if (on) 1f else 0f
+    }
+
+    /** The picture's own clock and length, for the player's bar while the video carries the sound. */
+    fun timeline(callback: (positionMs: Long, durationMs: Long) -> Unit) = handler.post {
+        val p = player ?: return@post
+        callback(p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L))
+    }
+
+    fun seekTo(positionMs: Long) = handler.post {
+        player?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
     fun attach(texture: SurfaceTexture) = handler.post {
@@ -245,6 +264,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         owner = null
     }
 
+    private var audioOn = false
+
     private fun buildPlayer(): ExoPlayer =
         ExoPlayer.Builder(appContext)
             .setLooper(handler.looper)
@@ -255,7 +276,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             )
             .build()
             .apply {
-                volume = 0f
+                // the player is built after the video appears; whatever the surface asked for
+                // before it existed is applied here, or the song stays muted for ever
+                volume = if (audioOn) 1f else 0f
                 // a video shorter than the song starts over rather than freezing on its last frame
                 repeatMode = Player.REPEAT_MODE_ONE
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
@@ -282,7 +305,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         val dataSource = OkHttpDataSource.Factory(YouTubeVideoHttp.client).setDefaultRequestProperties(s.headers)
         val family = s.tracksFor(capLines())
         loadedFamily = family
-        val manifest = VideoDash.manifest(family, s.durationMs)?.let { xml ->
+        val manifest = VideoDash.manifest(family, s.durationMs, s.audio)?.let { xml ->
             runCatching { DashManifestParser().parse(ManifestUri, xml.byteInputStream()) }.getOrNull()
         }
         if (manifest != null) {
@@ -296,7 +319,13 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         return ProgressiveMediaSource.Factory(dataSource).createMediaSource(MediaItem.fromUri(track.url))
     }
 
-    private fun syncNow(targetMs: Long?, songSpeed: Float, playing: Boolean, sampledAt: Long) {
+    private fun syncNow(
+        targetMs: Long?,
+        songSpeed: Float,
+        playing: Boolean,
+        sampledAt: Long,
+        nudge: Boolean = true,
+    ) {
         val p = player ?: return
         if (p.playWhenReady != playing) p.playWhenReady = playing
         val duration = p.duration
@@ -325,9 +354,15 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             setSpeed(p, songSpeed)
             return
         }
-        // a small gap closes by playing a touch faster or slower: no seek, no stall
-        val nudge = if (!playing || abs(drift) < SettledMs) 0f else (-drift / CatchUpMs).coerceIn(-MaxNudge, MaxNudge)
-        setSpeed(p, songSpeed * (1f + nudge))
+        // a small gap closes by playing a touch faster or slower: no seek, no stall. When the
+        // video's own audio is being heard, a speed nudge would change its pitch, so only seeks
+        // are allowed and the picture holds a normal rate between them
+        val correction = if (!playing || !nudge || abs(drift) < SettledMs) {
+            0f
+        } else {
+            (-drift / CatchUpMs).coerceIn(-MaxNudge, MaxNudge)
+        }
+        setSpeed(p, songSpeed * (1f + correction))
     }
 
     private fun setSpeed(p: ExoPlayer, value: Float) {

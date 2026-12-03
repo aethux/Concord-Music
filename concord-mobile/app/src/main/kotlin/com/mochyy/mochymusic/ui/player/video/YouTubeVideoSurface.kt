@@ -81,6 +81,8 @@ fun DriveYouTubeVideo(
     video: SongVideo,
     isPlaying: Boolean,
     autoCap: Int,
+    /** true while the picture is on screen and should carry the sound as well */
+    audioFromVideo: Boolean = true,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val (quality) = rememberEnumPreference(VideoQualityKey, VideoQuality.AUTO)
@@ -90,6 +92,32 @@ fun DriveYouTubeVideo(
     val positionAt by rememberUpdatedState(video.positionAt)
     var streams by remember(video.videoId) { mutableStateOf(video.streams) }
     LaunchedEffect(video.streams) { if (!video.streams.isExpired) streams = video.streams }
+
+    // the picture carries the sound: the song keeps playing underneath, silent, so turning the
+    // video off simply brings its own stream back at the place it had reached in the meantime.
+    // While the video is on screen it owns the sound even when paused, so the badge keeps naming
+    // the video's codec; the song takes over again only when the video leaves (or the app does).
+    val onScreen = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(session, onScreen, audioFromVideo, streams) {
+        // only hand the sound to the video when it really has a soundtrack to hand it to
+        val heard = audioFromVideo && onScreen && streams.hasAudio
+        val facts = streams.audio?.let { track ->
+            com.mochyy.mochymusic.playback.StreamFacts(
+                codec = com.mochyy.mochymusic.playback.StreamFacts.codecOf(track.mimeType, track.codecs),
+            )
+        }
+        session.setAudio(heard)
+        playerConnection.service.setVideoAudio(heard, facts)
+    }
+    DisposableEffect(session) {
+        // a seek on the bar, while the video is the stream being heard, moves the video itself
+        if (audioFromVideo) playerConnection.service.videoSeek = { ms -> session.seekTo(ms) }
+        onDispose {
+            session.setAudio(false)
+            playerConnection.service.setVideoAudio(false)
+            if (playerConnection.service.videoSeek != null) playerConnection.service.videoSeek = null
+        }
+    }
 
     fun target(songMs: Long): Long? {
         val duration = streams.durationMs
@@ -108,10 +136,20 @@ fun DriveYouTubeVideo(
         }
     }
 
-    LaunchedEffect(session) {
+    LaunchedEffect(session, streams, onScreen) {
         while (isActive) {
             val player = playerConnection.player
-            session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
+            val heard = audioFromVideo && onScreen && streams.hasAudio
+            if (heard) {
+                // the video is the stream: it plays at its own pace instead of chasing the muted
+                // song, and the bar reads its clock so length and position are the ones heard
+                session.sync(null, player.playbackParameters.speed, running, nudge = false)
+                session.timeline { position, duration ->
+                    playerConnection.service.videoTimeline.value = position to duration
+                }
+            } else {
+                session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
+            }
             delay(SyncIntervalMs)
         }
     }

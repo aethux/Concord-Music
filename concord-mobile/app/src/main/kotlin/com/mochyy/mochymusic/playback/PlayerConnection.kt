@@ -212,7 +212,11 @@ class PlayerConnection(
         combine(
             service.streamFacts.map { it[mediaId] }.distinctUntilChanged(),
             database.format(mediaId),
-        ) { live, format ->
+            service.videoAudio,
+            service.videoAudioFacts,
+        ) { live, format, video, videoFacts ->
+            // while a video carries the sound, the badge must name that sound, not Apple's underneath
+            if (video && videoFacts != null) return@combine videoFacts
             val recorded = format?.takeIf { live?.fromModule != true }?.let(StreamFacts::of)
             when {
                 live == null -> recorded
@@ -277,7 +281,17 @@ class PlayerConnection(
                 isUiVisible.first { it }
                 try {
                     val p = attachedPlayer
-                    if (p != null) {
+                    // a video carrying the sound has its own length: show that, not the song's
+                    val clip = if (service.videoAudio.value) service.videoTimeline.value else null
+                    if (clip != null) {
+                        trySend(
+                            com.mochyy.mochymusic.ui.player.models.ProgressState(
+                                position = clip.first,
+                                duration = clip.second,
+                                percentage = if (clip.second > 0L) clip.first.toFloat() / clip.second else 0f,
+                            )
+                        )
+                    } else if (p != null) {
                         val position = p.currentPosition.coerceAtLeast(0L)
                         val duration = p.duration.coerceAtLeast(0L)
                         trySend(
@@ -638,6 +652,12 @@ class PlayerConnection(
 
     fun seekTo(position: Long) {
         try {
+            // while the video carries the sound the bar runs on its clock, so the seek goes there
+            val videoSeek = service.videoSeek.takeIf { service.videoAudio.value }
+            if (videoSeek != null) {
+                videoSeek(position)
+                return
+            }
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {
                 castHandler.seekTo(position)

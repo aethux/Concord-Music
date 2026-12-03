@@ -23,6 +23,19 @@ object AppleVideoReference {
      * A hand-picked video wins over the matched one — that is what Mochy's own picker writes, and
      * its "no video" answer has to be respected too, or turning the video off would do nothing.
      */
+    /**
+     * The YouTube *recording* matched to this Apple song, ignoring a hand-picked video. The video
+     * aligner listens to this when Apple's own stream can't be read as a file (it is an HLS
+     * playlist), because the matched track carries the same recording at the same timing.
+     */
+    suspend fun matchedYoutubeIdFor(context: Context, mediaId: String): String? {
+        if (!isAppleSong(mediaId)) return null
+        val dao = EntryPointAccessors
+            .fromApplication(context.applicationContext, AppleSongWritesEntryPoint::class.java)
+            .dao()
+        return runCatching { dao.track(mediaId)?.youtubeId }.getOrNull()
+    }
+
     suspend fun youtubeIdFor(context: Context, mediaId: String): String? {
         if (!isAppleSong(mediaId)) return null
         val edit = SongEdits.of(mediaId)

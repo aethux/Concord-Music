@@ -55,6 +55,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.decoder.ffmpeg.FfmpegFallbackRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlaybackStats
@@ -785,6 +786,13 @@ class MusicService :
     private val songUrlCache = HashMap<String, Pair<String, Long>>()
 
     /**
+     * A provider's answer for a song, kept briefly: the Apple module spends ~1 s finding a song's
+     * stream, and that lookup is what a skip or a second tap paid again. Ten minutes is far inside
+     * any signed URL this app has seen; a stale one falls back through the usual failure path.
+     */
+    private val moduleStreamCache = HashMap<String, Pair<com.mochyy.mochymusic.playback.custom.CustomStreamResult, Long>>()
+
+    /**
      * Headers that must accompany the stream request for each track, keyed by media id.
      * googlevideo checks Origin/Referer against the client that issued the url, so a cached
      * url replayed without them is rejected.
@@ -1500,6 +1508,19 @@ class MusicService :
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(createMediaSourceFactory())
+            // start once a second of audio is here, not two and a half: the default held every tap
+            // for ~1.5 s longer than it needed to, and a second at 256 kbps is ~32 KB, not a rebuffer
+            // risk on any connection this app plays from. The buffers either side stay Media3's own.
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        15_000,
+                        50_000,
+                        1_000,
+                        2_000,
+                    )
+                    .build()
+            )
             .setRenderersFactory(createRenderersFactory(eqProcessor, fxProcessors, silenceProcessor, hapticAudioProcessor, crossmixProcessor, replayGain, spectrum, inspector))
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -4418,6 +4439,7 @@ class MusicService :
         android.util.Log.i("SourceModules", "Force playback: ${sourceModules.nameOf(failed)} failed on $mediaId, trying ${sourceModules.nameOf(next)}")
         resolvedStreamSources.remove(mediaId)
         songUrlCache.remove(mediaId)
+        moduleStreamCache.remove(mediaId)
         val index = player.currentMediaItemIndex
         val position = player.currentPosition
         val wasPlaying = player.playWhenReady
@@ -5030,9 +5052,14 @@ class MusicService :
     // with "blend skips" on, the songs either side get their first seconds fetched ahead, so a skip either way starts at once
     private fun prefetchNeighbours() {
         prefetchJob?.cancel()
-        if (!skipBlend || player.mediaItemCount == 0 || !canFetchAhead()) return
+        if (player.mediaItemCount == 0 || !canFetchAhead()) return
+        // a provider that is not YouTube is resolved ahead (no bytes), so the next skip does not pay
+        // its search; that is worth doing even without blend skips
+        val moduleFirst = sourceModules.order.value
+            .firstOrNull { sourceModules.isUsable(it) } != com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+        if (!skipBlend && !moduleFirst) return
         // data saver keeps it to the next one, the extra songs are only worth it on a connection that doesn't count
-        val ahead = if (com.mochyy.mochymusic.utils.DataSaver.isActive(this)) 1 else blendAhead
+        val ahead = if (moduleFirst || com.mochyy.mochymusic.utils.DataSaver.isActive(this)) 1 else blendAhead
         val upcoming = upcomingIndices(ahead)
         // the next one first, then back, then the rest coming up
         val ids = (upcoming.take(1) + player.previousMediaItemIndex + upcoming.drop(1))
@@ -5046,15 +5073,21 @@ class MusicService :
             for (id in ids) {
                 if (!isActive) break
                 if (onThePhone(id)) continue
-                runCatching { warmStart(id) }.onFailure { Timber.tag(TAG).d(it, "Couldn't fetch the start of $id ahead") }
+                if (moduleFirst) {
+                    runCatching { routeStream(id) }
+                        .onFailure { Timber.tag(TAG).d(it, "Couldn't resolve $id ahead") }
+                } else {
+                    runCatching { warmStart(id) }.onFailure { Timber.tag(TAG).d(it, "Couldn't fetch the start of $id ahead") }
+                }
             }
         }
     }
 
-    // only songs youtube plays get their start fetched ahead: a source module's stream is found and cached its own way
+    // any provider that can play can have its first song's start fetched ahead: this used to require
+    // YouTube first, so the common Apple-first setup resolved every tap from cold
     private fun canFetchAhead(): Boolean =
         !com.mochyy.mochymusic.utils.OfflineMode.isOn &&
-            sourceModules.order.value.firstOrNull { sourceModules.isUsable(it) } == com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+            sourceModules.order.value.any { sourceModules.isUsable(it) }
 
     // an imported file, a download or a song on the linked phone: it starts at once with nothing to fetch
     private fun onThePhone(mediaId: String): Boolean =
@@ -5515,6 +5548,11 @@ class MusicService :
         val skip = recentFailures(mediaId)
         // a fresh lookup: a notice from one that never got to play no longer holds
         if (skip.isEmpty()) decoderNotices.remove(mediaId)
+        if (skip.isEmpty()) {
+            moduleStreamCache[mediaId]
+                ?.takeIf { System.currentTimeMillis() - it.second < ModuleStreamTtlMs }
+                ?.let { (stream, _) -> return stream }
+        }
         // songs that only YouTube has (and the common case of YouTube first) need no lookup
         val first = sourceModules.order.value.firstOrNull { it !in skip && sourceModules.isUsable(it) }
         if (first == com.mochyy.mochymusic.modules.SourceModules.YouTubeId) return youTubeRoute(mediaId)
@@ -5568,7 +5606,7 @@ class MusicService :
             source = "${module.info.name} · ${stream.qualityLabel}",
             widevineLicense = (stream.drm as? com.mochyy.mochymusic.module.StreamDrm.Widevine)?.license,
             cacheKey = cacheKey,
-        )
+        ).also { resolved -> moduleStreamCache[mediaId] = resolved to System.currentTimeMillis() }
     }
 
     private fun notePlayingFrom(mediaId: String, from: PlayingFrom) {
@@ -5917,6 +5955,8 @@ class MusicService :
         const val CrossfadeStartWaitMs = 12_000L
         // about the first 20 to 30 seconds of a song, enough for a skip to start straight from the cache
         const val PrefetchBytes = 512L * 1024L
+        /** how long a provider's resolved stream is reused before it is asked again */
+        const val ModuleStreamTtlMs = 10 * 60_000L
         const val PrefetchDelayMs = 4_000L
 
         /** how long a provider that failed on a song is passed over for it (Force playback) */

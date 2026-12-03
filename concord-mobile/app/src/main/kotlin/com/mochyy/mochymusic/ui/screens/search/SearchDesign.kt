@@ -650,23 +650,36 @@ fun MoodTile(
                 },
         ) {
 
-            LayeredCover(
-                url = covers.getOrNull(1),
-                rotation = -24f,
-                offsetX = (-2).dp,
-                offsetY = 2.dp,
-                size = 44.dp,
-
-                alpha = 1f,
-            )
-            LayeredCover(
-                url = covers.getOrNull(0),
-                rotation = -6f,
-                offsetX = 28.dp,
-                offsetY = 13.dp,
-                size = 48.dp,
-                alpha = 1f,
-            )
+            val stacked = covers.filterNotNull().take(2)
+            if (stacked.size >= 2) {
+                LayeredCover(
+                    url = stacked[1],
+                    rotation = -24f,
+                    offsetX = (-2).dp,
+                    offsetY = 2.dp,
+                    size = 44.dp,
+                    alpha = 1f,
+                )
+                LayeredCover(
+                    url = stacked[0],
+                    rotation = -6f,
+                    offsetX = 28.dp,
+                    offsetY = 13.dp,
+                    size = 48.dp,
+                    alpha = 1f,
+                )
+            } else {
+                // one cover (Apple's tile, or a category whose extra read failed): draw it centred
+                // rather than a blank back layer and a pushed-aside front one
+                LayeredCover(
+                    url = stacked.firstOrNull(),
+                    rotation = 0f,
+                    offsetX = 14.dp,
+                    offsetY = 10.dp,
+                    size = 56.dp,
+                    alpha = 1f,
+                )
+            }
         }
 
         Text(

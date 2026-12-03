@@ -8,6 +8,7 @@ package com.mochyy.mochymusic.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mochyy.mochymusic.applesync.AppleClient
+import com.mochyy.mochymusic.applesync.AppleCuratorReader
 import com.mochyy.mochymusic.applesync.AppleSearchCategory
 import com.mochyy.mochymusic.applesync.AppleSearchItem
 import com.mochyy.mochymusic.applesync.AppleSearchReader
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -54,6 +56,15 @@ class AppleSearchViewModel @Inject constructor(
     /** the empty field's landing; null until the first read answers */
     private val _categories = MutableStateFlow<List<AppleSearchCategory>?>(null)
     val categories: StateFlow<List<AppleSearchCategory>?> = _categories.asStateFlow()
+
+    /**
+     * Two covers per Browse Category, read from the category's own page the first time its tile is
+     * drawn. Kept in memory for the session: the landing does not change while the app is running,
+     * and a tile scrolling back into view must not ask Apple again.
+     */
+    private val _categoryCovers = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val categoryCovers: StateFlow<Map<String, List<String>>> = _categoryCovers.asStateFlow()
+    private val coversRequested = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     /** no Apple session: the landing asks to sign in instead of drawing tiles */
     private val _signedOut = MutableStateFlow(false)
@@ -106,6 +117,29 @@ class AppleSearchViewModel @Inject constructor(
     fun retryCategories() {
         _categories.value = null
         loadCategories()
+    }
+
+    /** asks Apple for this category's playlists so its tile can stack two real covers */
+    fun ensureCategoryCovers(id: String) {
+        if (!coversRequested.add(id)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val pair = tokens.read()
+            if (pair == null) {
+                coversRequested.remove(id)
+                return@launch
+            }
+            val page = runCatching { AppleClient(pair).curatorPlaylists(id, limit = 8) }.getOrNull()
+            val covers = page?.let(AppleCuratorReader::playlists).orEmpty()
+                .mapNotNull { it.artworkUrl }
+                .distinct()
+                .take(2)
+            if (covers.isNotEmpty()) {
+                _categoryCovers.update { it + (id to covers) }
+            } else {
+                // a failed read may succeed later; the tile falls back to one centred cover
+                coversRequested.remove(id)
+            }
+        }
     }
 
     private fun watchTyping() {

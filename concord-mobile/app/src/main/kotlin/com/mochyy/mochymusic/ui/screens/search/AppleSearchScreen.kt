@@ -176,6 +176,7 @@ fun AppleSearchScreen(
     var chipIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val categories by viewModel.categories.collectAsState()
+    val categoryCovers by viewModel.categoryCovers.collectAsState()
     val signedOut by viewModel.signedOut.collectAsState()
     // Concord: the landing's session answer is taken once, in the viewmodel's start; ask again when
     // this page comes back, and once the sign-in sheet closes, so a sign-in made while the app was
@@ -416,6 +417,8 @@ fun AppleSearchScreen(
                             } else {
                                 categoryRows(
                                     categories = categories,
+                                    covers = categoryCovers,
+                                    onEnsureCovers = viewModel::ensureCategoryCovers,
                                     onOpen = { category ->
                                         // a genre tile opens that genre's own page
                                         navController.navigate(
@@ -941,6 +944,8 @@ private fun localSubtitle(item: LocalItem): String = when (item) {
 /** "Browse Categories": Apple's own genre tiles, two to a row like the tab's category grid. */
 private fun LazyListScope.categoryRows(
     categories: List<AppleSearchCategory>?,
+    covers: Map<String, List<String>>,
+    onEnsureCovers: (String) -> Unit,
     onOpen: (AppleSearchCategory) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -981,10 +986,15 @@ private fun LazyListScope.categoryRows(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             row.forEach { category ->
+                // Apple's own page carries the category's playlists; ask the first time the tile appears
+                LaunchedEffect(category.id) { onEnsureCovers(category.id) }
+                val extra = covers[category.id].orEmpty()
                 MoodTile(
                     title = category.title,
                     stripeColor = category.tint,
-                    covers = listOfNotNull(category.artworkUrl?.let { AppleCovers.sized(it, 256) }),
+                    covers = extra.ifEmpty {
+                        listOfNotNull(category.artworkUrl?.let { AppleCovers.sized(it, 256) })
+                    },
                     onClick = { onOpen(category) },
                     modifier = Modifier.weight(1f),
                 )

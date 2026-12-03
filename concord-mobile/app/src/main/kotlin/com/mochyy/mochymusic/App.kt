@@ -356,6 +356,8 @@ class App : Application(), SingletonImageLoader.Factory {
             components {
                 add(SvgDecoder.Factory())
                 add(com.mochyy.mochymusic.utils.ImageRetry)
+                // Apple covers are stored at 300 px; ask for the size the surface draws instead
+                add(com.mochyy.mochymusic.utils.AppleArtworkSize)
             }
             // covers ease in as they arrive; coil skips the fade for ones already in memory, so scrolling back never flickers
             crossfade(300)

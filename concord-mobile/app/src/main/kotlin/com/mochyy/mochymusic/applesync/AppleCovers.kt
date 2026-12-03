@@ -53,6 +53,39 @@ object AppleCovers {
         else -> url
     }
 
+    /**
+     * The same Apple picture at the size a surface is about to draw. Apple's `/.../300x300bb.jpg`
+     * is not a fixed asset — the numbers in the path are the request — so a cover stored small can
+     * still be fetched big for the player without rewriting the library. Only Apple hosts are
+     * touched; a template's `{c}`/`{f}` are filled in at the same time.
+     */
+    fun sizedForDraw(url: String?, widthPx: Int, heightPx: Int): String? {
+        if (url.isNullOrBlank() || !url.contains("mzstatic.com", ignoreCase = true)) return null
+        val slash = url.lastIndexOf('/')
+        if (slash < 0) return null
+        val name = url.substring(slash + 1)
+        val match = DrawSize.find(name) ?: return null
+        val sourceW = match.groupValues[1].toIntOrNull()
+        val sourceH = match.groupValues[2].toIntOrNull()
+        // the box the surface asked for; when it has no idea, the player's own size is a safe ask
+        val wanted = maxOf(widthPx, heightPx).takeIf { it > 0 } ?: 1200
+        val side = wanted.coerceIn(64, 1600)
+        val ratio = if (sourceW != null && sourceH != null && sourceH > 0) {
+            sourceW.toFloat() / sourceH
+        } else {
+            1f
+        }
+        val (w, h) = if (ratio >= 1f) {
+            side to (side / ratio).toInt().coerceAtLeast(1)
+        } else {
+            (side * ratio).toInt().coerceAtLeast(1) to side
+        }
+        val suffix = match.groupValues[3].replace("{c}", "bb").replace("{f}", "jpg")
+        return url.substring(0, slash + 1) + "${w}x${h}$suffix"
+    }
+
+    private val DrawSize = Regex("""^(\d+|\{w\})x(\d+|\{h\})(.*)$""")
+
     private fun dao(context: Context): AppleSyncDao =
         EntryPointAccessors
             .fromApplication(context.applicationContext, com.mochyy.mochymusic.applesync.di.AppleSongWritesEntryPoint::class.java)

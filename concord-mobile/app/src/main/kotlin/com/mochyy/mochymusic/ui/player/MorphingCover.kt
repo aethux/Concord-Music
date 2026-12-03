@@ -697,8 +697,8 @@ fun MorphingCover(
         animationSpec = tween(650, easing = FastOutSlowInEasing),
         label = "canvasMirror",
     )
-    // it leaves with the canvas as the sheet closes, so the picture and its own mirror take over together
-    val canvasMirrorAlpha = remember(canvasMirrorOn) { { canvasMirrorOn.value * canvasSheetFade(progressProvider()) } }
+    // the canvas stays through the close, so its mirror does too
+    val canvasMirrorAlpha = remember(canvasMirrorOn) { { canvasMirrorOn.value } }
 
     // (The mini player's press tilt is the sheet's own now - see BottomSheet - so it tilts the
     // pill's outline with what's in it, and eases out into the open instead of snapping off.)
@@ -1126,8 +1126,6 @@ fun MorphingCover(
                                 isDiscStyle = isDiscStyle,
                                 editMode = editMode,
                                 progressProvider = progressProvider,
-                                // a squared card keeps its canvas the whole way down, it only fades as it lands in the mini player
-                                sheetFade = if (squaredCards) ::squaredCanvasSheetFade else ::canvasSheetFade,
                                 mirror = if (playing && canvasMirrorWanted) canvasMirror else null,
                                 // only the playing song's canvas feeds the colours, the one sliding away has had its turn
                                 onFrameColors = if (playing && feedsAmbient) ambient?.let { it::live } else null,
@@ -2002,14 +2000,6 @@ private fun SheetBackdrop(
 // a video or canvas fades in over this long, so the picture under it stays until it's fully there
 private const val LiveCoverFadeInMs = 450L
 
-/** The sheet progress the canvas is built at: the open spring all but at rest. */
-private const val CanvasMountAt = 0.995f
-
-/** The canvas's share of the cover as the sheet closes: all of it near open, none by 60%. */
-private fun canvasSheetFade(p: Float): Float = ((p - 0.6f) / 0.35f).coerceIn(0f, 1f)
-
-// the squared card carries its canvas through the close and only lets it go as it shrinks into the mini player
-private fun squaredCanvasSheetFade(p: Float): Float = ((p - 0.05f) / 0.25f).coerceIn(0f, 1f)
 
 // the playing canvas captured for the backdrop's mirror; one for the whole player, so a skip keeps the old frame up while it fades
 @Stable
@@ -2033,7 +2023,6 @@ private fun CoverCanvasLayer(
     isDiscStyle: Boolean,
     editMode: Boolean,
     progressProvider: () -> Float,
-    sheetFade: (Float) -> Float = ::canvasSheetFade,
     mirror: CanvasMirror? = null,
     // the ambient backdrop following the canvas's colours, and told when it stops
     onFrameColors: ((List<Color>) -> Unit)? = null,
@@ -2083,23 +2072,14 @@ private fun CoverCanvasLayer(
         }
     }
 
-    val mountedHolder = remember { booleanArrayOf(false) }
+    // the canvas stays up the whole way: in the open player, through the close, and in the mini
+    // player. It used to mount only as the sheet came to rest, which is why the pill was a still.
     val mounted by remember(canvasArtwork, canvasEnabled, isDiscStyle) {
         derivedStateOf {
-            val p = progressProvider()
-            val next = when {
-                isDiscStyle || !canvasEnabled || canvasArtwork?.preferredAnimationUrl == null -> false
-                p >= CanvasMountAt -> true
-                p <= 0f -> false
-                else -> mountedHolder[0]
-            }
-            mountedHolder[0] = next
-            next
+            !isDiscStyle && canvasEnabled && canvasArtwork?.preferredAnimationUrl != null
         }
     }
-    val playing by remember(editMode, sheetFade) {
-        derivedStateOf { !editMode && sheetFade(progressProvider()) > 0f }
-    }
+    val playing by remember(editMode) { derivedStateOf { !editMode } }
     AnimatedVisibility(
         visible = mounted,
         enter = fadeIn(tween(300)),
@@ -2120,7 +2100,6 @@ private fun CoverCanvasLayer(
             onPlayingSize = { playingSide = it },
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = sheetFade(progressProvider()) }
                 // recorded only once it has a frame, until then the mirror keeps the last song's
                 .then(if (mirror != null) Modifier.glassRoot(mirror.glass, isActive = { playing && mirror.ready }) else Modifier)
         )

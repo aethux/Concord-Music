@@ -70,6 +70,8 @@ fun ImportSyncScreen(
     var appleRefresh by remember { mutableStateOf(0) }
     // when the last finished sync ran, ms since 1970; 0 when there has never been one
     var appleLastRead by remember { mutableStateOf(0L) }
+    // when a quiet pass last failed; newer than appleLastRead means the last try did not finish
+    var appleLastFailed by remember { mutableStateOf(0L) }
     var appleReporting by remember { mutableStateOf<Boolean?>(null) }
     var applePrivate by remember { mutableStateOf<Boolean?>(null) }
     // re-read on every return, so connecting on the sign-in page updates this row without a restart
@@ -79,6 +81,7 @@ fun ImportSyncScreen(
             appleOnOpen = AppleAutoSync.enabled(context)
             appleRefresh = AppleRefreshSchedule.readMinutes(context)
             appleLastRead = AppleRefreshSchedule.lastReadAt(context)
+            appleLastFailed = AppleRefreshSchedule.lastFailedAt(context)
             appleReporting = ApplePlayPrefs.reporting(context)
             applePrivate = ApplePlayPrefs.privateListening(context)
         }
@@ -320,7 +323,11 @@ fun ImportSyncScreen(
                         Text(
                             if (appleLastRead > 0) {
                                 stringResource(
-                                    R.string.import_sync_apple_refresh_line,
+                                    if (appleLastFailed > appleLastRead) {
+                                        R.string.import_sync_apple_refresh_line_failed
+                                    } else {
+                                        R.string.import_sync_apple_refresh_line
+                                    },
                                     appleRefreshLabel(appleRefresh),
                                     DateUtils.getRelativeTimeSpanString(
                                         appleLastRead,
@@ -328,6 +335,11 @@ fun ImportSyncScreen(
                                         DateUtils.MINUTE_IN_MILLIS,
                                         DateUtils.FORMAT_ABBREV_RELATIVE,
                                     ).toString(),
+                                )
+                            } else if (appleLastFailed > 0) {
+                                stringResource(
+                                    R.string.import_sync_apple_refresh_never_failed,
+                                    appleRefreshLabel(appleRefresh),
                                 )
                             } else {
                                 stringResource(R.string.import_sync_apple_refresh_line_never, appleRefreshLabel(appleRefresh))

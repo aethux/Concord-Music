@@ -50,6 +50,9 @@ object AppleSyncFlow {
     /** The last refresh's per-phase wall time, e.g. `library pull=4200ms, playlists=13000ms`. */
     const val KEY_LAST_SYNC_TIMINGS = "last_sync_timings"
 
+    /** When a quiet pass last failed, ms since 1970. A successful run clears it. */
+    const val KEY_LAST_SYNC_FAILED = "last_sync_failed"
+
     /** How many songs are waiting for "match it" or "keep it on YouTube". */
     const val KEY_UNMATCHED = "unmatched_count"
 
@@ -59,6 +62,8 @@ object AppleSyncFlow {
      */
     suspend fun run(
         context: Context,
+        /** false for a quiet pass: no UI status, no card, no notification half-way state */
+        report: Boolean = true,
         onPlaylistProgress: (Int, Int) -> Unit = { _, _ -> },
     ): Summary =
         withContext(Dispatchers.IO) {
@@ -86,7 +91,7 @@ object AppleSyncFlow {
             }
 
             // the songs, and the album rows and motion covers AppleImport queues itself
-            AppleSyncStatus.start("Reading Apple's artists…")
+            if (report) AppleSyncStatus.start("Reading Apple's artists…")
             // Cider reads the library's artists before its songs, so every song links to Apple's
             // own `r.…` row instead of inventing one from a name. A failed read costs the artist
             // ids for this run and nothing else: the import still falls back to the generated ids.
@@ -101,7 +106,7 @@ object AppleSyncFlow {
             }
             timed("artist rows") { runCatching { AppleLibraryArtists.run(entry.database(), artists) } }
 
-            AppleSyncStatus.start("Reading Apple's library…")
+            if (report) AppleSyncStatus.start("Reading Apple's library…")
             val pullTiming = PageTiming()
             val pulled = timed("library pull") {
                 AppleLibraryPull(dao, entry.tokens(), timing = pullTiming).run()
@@ -138,8 +143,10 @@ object AppleSyncFlow {
             // a minute of work (measured 1m 4s) and holding the spinner for it made every refresh
             // look stuck. `phase` stays filled, which is how a screen knows work is still going on
             // behind a finished card; the rows appear as each playlist lands.
-            AppleSyncStatus.finish(describe(songs, null, left, 0, System.currentTimeMillis() - startedAt))
-            AppleSyncStatus.update(phase = "Importing playlists…")
+            if (report) {
+                AppleSyncStatus.finish(describe(songs, null, left, 0, System.currentTimeMillis() - startedAt))
+                AppleSyncStatus.update(phase = "Importing playlists…")
+            }
 
             val playlists = timed("playlists") {
                 runCatching {
@@ -173,7 +180,7 @@ object AppleSyncFlow {
             // waiting has nothing for this pass to do, and it is the one phase that searches YouTube.
             val waiting = runCatching { dao.state(KEY_UNMATCHED)?.toIntOrNull() ?: 0 }.getOrDefault(0)
             if (songs.added > 0 || waiting > 0) {
-                AppleSyncStatus.update(phase = "Matching what Apple has…")
+                if (report) AppleSyncStatus.update(phase = "Matching what Apple has…")
                 timed("reconcile") { runCatching { AppleReconcile.run(context.applicationContext, limit = 10) } }
             }
 
@@ -189,8 +196,10 @@ object AppleSyncFlow {
             record(dao, message, phases)
             // the card and the notification finish with the same sentence, now with the playlists
             // in it as well
-            AppleSyncStatus.update(phase = "Done")
-            AppleSyncStatus.finish(message)
+            if (report) {
+                AppleSyncStatus.update(phase = "Done")
+                AppleSyncStatus.finish(message)
+            }
 
             Summary(
                 songs = pulled.remote.size,
@@ -245,6 +254,19 @@ object AppleSyncFlow {
         return parts.joinToString(" · ") + " · took ${took(tookMs)}"
     }
 
+    /** Remember that a quiet pass stopped, so Import & sync can say so after a silent failure. */
+    suspend fun recordFailure(context: Context) {
+        runCatching {
+            val entry = EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                ApplePlaylistEntryPoint::class.java,
+            )
+            entry.dao().saveState(
+                AppleStateEntity(KEY_LAST_SYNC_FAILED, System.currentTimeMillis().toString()),
+            )
+        }
+    }
+
     private fun took(ms: Long): String = when {
         ms < 60_000 -> "${ms / 1000}s"
         else -> "${ms / 60_000}m ${(ms % 60_000) / 1000}s"
@@ -258,6 +280,7 @@ object AppleSyncFlow {
         runCatching {
             dao.saveState(AppleStateEntity(KEY_LAST_SYNC_AT, System.currentTimeMillis().toString()))
             dao.saveState(AppleStateEntity(KEY_LAST_SYNC_SUMMARY, message))
+            dao.saveState(AppleStateEntity(KEY_LAST_SYNC_FAILED, "0"))
             // the per-phase numbers, so "why is it slow" is answered by reading a row rather than by
             // guessing which step it is
             if (phases.isNotEmpty()) {

@@ -24,10 +24,16 @@ class AppleRefreshWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // A no-op run is quiet and a failure just waits for the next tick: signed out or offline,
-        // there is nothing to say to anyone who is not looking.
-        return runCatching { AppleSyncFlow.run(applicationContext) }
-            .fold(onSuccess = { Result.success() }, onFailure = { Result.success() })
+        // Quiet by design: no status for the UI to collect, no notification. A no-op run stays
+        // quiet too, and a failure is remembered for Import & sync rather than retried in a storm.
+        return runCatching { AppleSyncFlow.run(applicationContext, report = false) }
+            .fold(
+                onSuccess = { Result.success() },
+                onFailure = {
+                    runCatching { AppleSyncFlow.recordFailure(applicationContext) }
+                    Result.success()
+                },
+            )
     }
 }
 
@@ -58,6 +64,17 @@ object AppleRefreshSchedule {
      * reads it so an interval change can be told apart from an interval that never fired: a
      * background run posts no notification, so this is the only thing that shows it happened.
      */
+    /** When the last quiet pass stopped, ms since 1970; 0 when it has not failed. */
+    suspend fun lastFailedAt(context: Context): Long =
+        runCatching {
+            val entry =
+                EntryPointAccessors.fromApplication(
+                    context.applicationContext,
+                    ApplePlaylistEntryPoint::class.java,
+                )
+            entry.dao().state(AppleSyncFlow.KEY_LAST_SYNC_FAILED)?.toLongOrNull() ?: 0L
+        }.getOrDefault(0L)
+
     suspend fun lastReadAt(context: Context): Long =
         runCatching {
             val entry =

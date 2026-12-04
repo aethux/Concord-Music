@@ -142,7 +142,7 @@ class MusicDatabase(
 }
 
 // bump this with every schema change and add its migration to AllMigrations, the import checks old exports against it too
-const val MusicDatabaseVersion = 47
+const val MusicDatabaseVersion = 48
 
 @Database(
     entities = [
@@ -241,6 +241,7 @@ val AllMigrations: Array<Migration>
         MIGRATION_44_45,
         MIGRATION_45_46,
         MIGRATION_46_47,
+        MIGRATION_47_48,
     )
 
 /** Apple's `dateAdded` on a song: nullable, so every existing row stays valid and is backfilled by
@@ -249,6 +250,18 @@ val MIGRATION_46_47 =
     object : Migration(46, 47) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE song ADD COLUMN appleAddedAt INTEGER")
+        }
+    }
+
+/**
+ * Two lookups the app makes on every list and every add: songs by title (the same-recording guard)
+ * and artists by name. Both were full scans; the indices cost a few hundred KB on a large library.
+ */
+val MIGRATION_47_48 =
+    object : Migration(47, 48) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_song_title ON song(title)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_artist_name ON artist(name)")
         }
     }
 

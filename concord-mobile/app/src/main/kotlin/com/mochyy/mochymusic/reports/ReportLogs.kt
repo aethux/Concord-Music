@@ -34,7 +34,8 @@ object ReportLogs {
     fun dump(): String = lines.joinToString("\n")
 
     /** null when the line mentions anything private; URLs are cut before their query. */
-    private fun sanitize(line: String): String? {
+    internal fun sanitize(line: String): String? {
+        if (line.isBlank()) return null
         val lower = line.lowercase()
         if (listOf("cookie", "authorization", "bearer", "visitorData".lowercase(), "token", "password", "secret")
                 .any { lower.contains(it) }

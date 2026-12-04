@@ -458,6 +458,7 @@ object AppleSongWrites {
             },
         )
         if (flipped != row) database.query { update(flipped) }
+        com.mochyy.mochymusic.utils.SongMarksCache.invalidate(songId)
         return true
     }
 
@@ -478,6 +479,7 @@ object AppleSongWrites {
         val row = runCatching { database.getSongById(songId)?.song }.getOrNull() ?: return
         if (row.inLibrary != null) return
         database.query { update(row.copy(inLibrary = before?.inLibrary ?: LocalDateTime.now())) }
+        com.mochyy.mochymusic.utils.SongMarksCache.invalidate(songId)
     }
 
     // ---- the budget and the wire ----------------------------------------------------------------

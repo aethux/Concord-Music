@@ -23,19 +23,38 @@ object AppleSameRecording {
         if (candidates.isEmpty()) return false
         val artists = names(song)
         return candidates.any { candidate ->
-            if (candidate.song.id == row.id) return@any false
-            if (!candidate.song.title.equals(row.title, ignoreCase = true)) return@any false
-            val lengths = row.duration <= 0 || candidate.song.duration <= 0 ||
-                abs(row.duration - candidate.song.duration) <= 3
-            lengths && overlap(artists, names(candidate))
+            candidate.song.id != row.id && sameRecording(
+                titleA = row.title,
+                artistsA = artists,
+                durationA = row.duration,
+                titleB = candidate.song.title,
+                artistsB = names(candidate),
+                durationB = candidate.song.duration,
+            )
         }
     }
 
     private fun names(song: Song): Set<String> =
         song.artists.map { it.name.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
+    /** The actual decision, kept pure so it can be tested without a database. */
+    internal fun sameRecording(
+        titleA: String,
+        artistsA: Set<String>,
+        durationA: Int,
+        titleB: String,
+        artistsB: Set<String>,
+        durationB: Int,
+    ): Boolean {
+        if (!titleA.equals(titleB, ignoreCase = true)) return false
+        val lengths = durationA <= 0 || durationB <= 0 || abs(durationA - durationB) <= 3
+        return lengths && overlap(artistsA, artistsB)
+    }
+
     private fun overlap(a: Set<String>, b: Set<String>): Boolean {
         if (a.isEmpty() || b.isEmpty()) return true
-        return a.any { left -> b.any { right -> left == right || left.contains(right) || right.contains(left) } }
+        val left = a.map { it.lowercase() }
+        val right = b.map { it.lowercase() }
+        return left.any { one -> right.any { other -> one == other || one.contains(other) || other.contains(one) } }
     }
 }

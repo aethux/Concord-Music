@@ -55,6 +55,8 @@ class MochyWidgetManager @Inject constructor(
     private var npThumb: Bitmap? = null
     private var npDashboardThumb: Bitmap? = null
     private var npAccent: Int = Color.WHITE
+    // the cover file is only rewritten when the artwork actually changes
+    private var savedArtKey: String? = null
 
     // widgets that already hold a full drawing of this song, so a tick only sends them text and nothing flashes
     private val npDrawn = HashSet<Int>()
@@ -128,6 +130,7 @@ class MochyWidgetManager @Inject constructor(
         lyric: String,
         repeatMode: Int,
         albumArt: Bitmap?,
+        artKey: String? = null,
     ) {
         if (title.isBlank()) return
         runCatching {
@@ -143,10 +146,11 @@ class MochyWidgetManager @Inject constructor(
                 .putInt("repeat", repeatMode)
                 .putLong("at", System.currentTimeMillis())
                 .apply()
-            albumArt?.let { art ->
+            if (albumArt != null && artKey != null && artKey != savedArtKey) {
                 val file = lastArtFile
                 file.parentFile?.mkdirs()
-                file.outputStream().use { art.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                file.outputStream().use { art -> albumArt.compress(Bitmap.CompressFormat.PNG, 95, art) }
+                savedArtKey = artKey
             }
         }
     }
@@ -225,7 +229,7 @@ class MochyWidgetManager @Inject constructor(
         // the last song is kept even with no widget placed, so the first one added later has
         // something to show. The artwork is added below, once one is actually there to draw it.
         if (!progressOnly) {
-            saveLastSong(title, artist, album, isPlaying, isLiked, duration, currentPosition, currentLyric, repeatMode, null)
+            saveLastSong(title, artist, album, isPlaying, isLiked, duration, currentPosition, currentLyric, repeatMode, null, null)
         }
         if (widgetIds.isEmpty() && turntableWidgetIds.isEmpty() &&
             np2x2Ids.isEmpty() && np4x1Ids.isEmpty() && np4x2Ids.isEmpty() &&
@@ -243,7 +247,7 @@ class MochyWidgetManager @Inject constructor(
             circularAlbumArt = albumArt?.let { getCircularBitmap(it) }
             if (!progressOnly) {
                 // with a widget placed the cover is kept too, so the card survives the app closing
-                saveLastSong(title, artist, album, isPlaying, isLiked, duration, currentPosition, currentLyric, repeatMode, albumArt)
+                saveLastSong(title, artist, album, isPlaying, isLiked, duration, currentPosition, currentLyric, repeatMode, albumArt, artworkUri)
             }
 
             cachedArtworkUri = artworkUri

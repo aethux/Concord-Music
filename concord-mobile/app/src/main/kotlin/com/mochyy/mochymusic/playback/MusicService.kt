@@ -785,12 +785,82 @@ class MusicService :
 
     private val songUrlCache = HashMap<String, Pair<String, Long>>()
 
+    // resolved stream URLs survive a restart: the first tap after opening the app used to pay the
+    // provider lookup again, even when the link it would get was the same one it had last time
+    private val streamUrlPrefs by lazy { getSharedPreferences("stream_url_cache", MODE_PRIVATE) }
+
+    private fun restoreStreamUrls() {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val stale = ArrayList<String>()
+            streamUrlPrefs.all.forEach { (id, value) ->
+                val parts = (value as? String)?.split('|', limit = 2) ?: return@forEach
+                val expiry = parts.getOrNull(0)?.toLongOrNull() ?: return@forEach
+                val url = parts.getOrNull(1) ?: return@forEach
+                if (expiry > now && url.isNotBlank()) songUrlCache[id] = url to expiry else stale += id
+            }
+            if (stale.isNotEmpty()) {
+                streamUrlPrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+            }
+        }
+    }
+
+    private fun rememberStreamUrl(mediaId: String, url: String, expiresAt: Long) {
+        songUrlCache[mediaId] = url to expiresAt
+        runCatching { streamUrlPrefs.edit().putString(mediaId, "$expiresAt|$url").apply() }
+    }
+
     /**
      * A provider's answer for a song, kept briefly: the Apple module spends ~1 s finding a song's
      * stream, and that lookup is what a skip or a second tap paid again. Ten minutes is far inside
      * any signed URL this app has seen; a stale one falls back through the usual failure path.
      */
     private val moduleStreamCache = HashMap<String, Pair<com.mochyy.mochymusic.playback.custom.CustomStreamResult, Long>>()
+
+    // the same answers across restarts: opening the app and tapping a song should not pay a
+    // provider lookup again when its link is still valid
+    private val moduleStreamPrefs by lazy { getSharedPreferences("module_stream_cache", MODE_PRIVATE) }
+
+    private fun restoreModuleStreams() {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val stale = ArrayList<String>()
+            moduleStreamPrefs.all.forEach { (id, raw) ->
+                val body = (raw as? String)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                    ?: return@forEach
+                val at = body.optLong("at", 0L)
+                if (now - at >= ModuleStreamTtlMs) {
+                    stale += id
+                    return@forEach
+                }
+                if (body.optBoolean("drm", false)) return@forEach
+                val stream = com.mochyy.mochymusic.playback.custom.CustomStreamResult(
+                    streamUrl = body.optString("url"),
+                    isHls = body.optBoolean("hls", false),
+                    isDash = body.optBoolean("dash", false),
+                    source = body.optString("source").takeIf { it.isNotBlank() },
+                    cacheKey = body.optString("key").takeIf { it.isNotBlank() },
+                )
+                if (stream.streamUrl.isNotBlank()) moduleStreamCache[id] = stream to at
+            }
+            if (stale.isNotEmpty()) moduleStreamPrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+        }
+    }
+
+    private fun rememberModuleStream(mediaId: String, stream: com.mochyy.mochymusic.playback.custom.CustomStreamResult) {
+        if (stream.widevineLicense != null) return
+        runCatching {
+            val body = org.json.JSONObject()
+                .put("url", stream.streamUrl)
+                .put("hls", stream.isHls)
+                .put("dash", stream.isDash)
+                .put("source", stream.source.orEmpty())
+                .put("key", stream.cacheKey.orEmpty())
+                .put("drm", false)
+                .put("at", System.currentTimeMillis())
+            moduleStreamPrefs.edit().putString(mediaId, body.toString()).apply()
+        }
+    }
 
     /**
      * Headers that must accompany the stream request for each track, keyed by media id.
@@ -837,6 +907,8 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        restoreStreamUrls()
+        restoreModuleStreams()
 
         playerInitialized.value = false
 
@@ -4357,8 +4429,11 @@ class MusicService :
 
                 val streamUrl = nonNullPlayback.streamUrl
 
-                songUrlCache[mediaId] =
-                    streamUrl to System.currentTimeMillis() + (nonNullPlayback.streamExpiresInSeconds * 1000L)
+                rememberStreamUrl(
+                    mediaId,
+                    streamUrl,
+                    System.currentTimeMillis() + (nonNullPlayback.streamExpiresInSeconds * 1000L),
+                )
                 songStreamHeaders[mediaId] = nonNullPlayback.streamHeaders
                 if (nonNullPlayback.fromStudio) {
                     Handler(Looper.getMainLooper()).post {
@@ -5643,7 +5718,10 @@ class MusicService :
             source = "${module.info.name} · ${stream.qualityLabel}",
             widevineLicense = (stream.drm as? com.mochyy.mochymusic.module.StreamDrm.Widevine)?.license,
             cacheKey = cacheKey,
-        ).also { resolved -> moduleStreamCache[mediaId] = resolved to System.currentTimeMillis() }
+        ).also { resolved ->
+            moduleStreamCache[mediaId] = resolved to System.currentTimeMillis()
+            rememberModuleStream(mediaId, resolved)
+        }
     }
 
     private fun notePlayingFrom(mediaId: String, from: PlayingFrom) {

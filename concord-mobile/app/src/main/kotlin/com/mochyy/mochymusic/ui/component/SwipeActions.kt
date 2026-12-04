@@ -629,6 +629,7 @@ fun librarySwipeAction(song: SongEntity): SwipeAction {
             val token = if (inLibrary) song.libraryRemoveToken else song.libraryAddToken
             token?.let { SwipeScope.launch { YouTube.feedback(listOf(it)) } }
             database.query { update(song.toggleLibrary()) }
+            com.mochyy.mochymusic.utils.SongMarksCache.invalidate(song.id)
             TopToaster.show(
                 text = context.getString(if (inLibrary) R.string.removed_from_library else R.string.added_to_library),
                 thumbnail = song.thumbnailUrl,
@@ -699,6 +700,7 @@ fun librarySwipeAction(song: SongItem): SwipeAction {
             }
         } else {
             database.query { inLibrary(song.id, null) }
+            com.mochyy.mochymusic.utils.SongMarksCache.invalidate(song.id)
         }
         TopToaster.show(
             text = context.getString(if (adding) R.string.added_to_library else R.string.removed_from_library),

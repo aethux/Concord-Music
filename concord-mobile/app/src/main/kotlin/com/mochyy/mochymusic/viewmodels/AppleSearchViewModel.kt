@@ -76,6 +76,25 @@ class AppleSearchViewModel @Inject constructor(
     private val _results = MutableStateFlow(AppleSearchResults())
     val results: StateFlow<AppleSearchResults> = _results.asStateFlow()
 
+    // a term's answer is kept for five minutes: going back to a search or retyping it is common,
+    // and every ask costs two Apple reads and a slot against the rate limit
+    private val resultCache = object : LinkedHashMap<String, Pair<AppleSearchResults, Long>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<AppleSearchResults, Long>>?) =
+            size > 12
+    }
+
+    private fun cachedResult(term: String): AppleSearchResults? = synchronized(resultCache) {
+        val entry = resultCache[term] ?: return null
+        if (System.currentTimeMillis() - entry.second < 5 * 60_000L) entry.first else {
+            resultCache.remove(term)
+            null
+        }
+    }
+
+    private fun rememberResult(term: String, result: AppleSearchResults) = synchronized(resultCache) {
+        resultCache[term] = result to System.currentTimeMillis()
+    }
+
     private val typed = MutableStateFlow("")
     /** the submitted term and the attempt number, so asking again for the same term still asks */
     private val submitted = MutableStateFlow("" to 0)
@@ -98,6 +117,8 @@ class AppleSearchViewModel @Inject constructor(
 
     /** the same term again: a read that failed is worth one more ask */
     fun retry() {
+        // an explicit retry is the one caller that must not be served from the cache
+        synchronized(resultCache) { resultCache.remove(submitted.value.first.trim()) }
         submitted.value = submitted.value.first to (submitted.value.second + 1)
     }
 
@@ -172,6 +193,10 @@ class AppleSearchViewModel @Inject constructor(
                     _results.value = AppleSearchResults()
                     return@collectLatest
                 }
+                cachedResult(term)?.let { hit ->
+                    _results.value = hit
+                    return@collectLatest
+                }
                 _results.value = AppleSearchResults(term = term, loading = true)
                 val pair = tokens.read()
                 if (pair == null) {
@@ -220,11 +245,13 @@ class AppleSearchViewModel @Inject constructor(
                     runCatching { appleDao.catalogIdsInLibrary(songIds).toSet() }
                         .getOrDefault(emptySet())
                 }
-                _results.value = AppleSearchResults(
+                val answer = AppleSearchResults(
                     term = term,
                     sections = sections,
                     owned = owned,
                 )
+                rememberResult(term, answer)
+                _results.value = answer
             }
         }
     }

@@ -23,6 +23,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -39,6 +43,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun reportSettingsItems(): List<SettingsItem> {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val (shake, setShake) = rememberPreference(
         com.mochyy.mochymusic.constants.ShakeToReportKey,
         defaultValue = false,
@@ -102,9 +107,16 @@ internal fun reportSettingsItems(): List<SettingsItem> {
             highlightKey = "export reports",
             searchText = "export reports bug feature request zip",
             onClick = {
-                pendingZip = ReportStore.exportZip(context)
-                val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm"))
-                picker.launch("concord-reports-$stamp.zip")
+                scope.launch {
+                    val zip = withContext(Dispatchers.IO) { ReportStore.exportZip(context) }
+                    pendingZip = zip
+                    if (zip != null) {
+                        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm"))
+                        picker.launch("concord-reports-$stamp.zip")
+                    } else {
+                        Toast.makeText(context, "Nothing saved yet.", Toast.LENGTH_SHORT).show()
+                    }
+                }
             },
         ),
         SettingsItem(

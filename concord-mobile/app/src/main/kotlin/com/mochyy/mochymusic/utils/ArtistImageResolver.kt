@@ -37,6 +37,8 @@ object ArtistImageResolver {
 
         if (!resolved.isNullOrBlank()) {
             memoryCache[key] = resolved
+            // the map is only a session memory; a long scroll must not keep every artist for ever
+            if (memoryCache.size > 300) memoryCache.keys.firstOrNull()?.let(memoryCache::remove)
         }
         return resolved
     }

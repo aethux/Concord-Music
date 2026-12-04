@@ -351,9 +351,11 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val cacheSize = runBlocking {
-            dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
-        }
+        // the preferences are already followed into memory at startup; a blocking DataStore read
+        // here held the first image request behind a disk round trip
+        val cacheSize = runCatching {
+            com.mochyy.mochymusic.utils.PreferencesCache.current(dataStore)[MaxImageCacheSizeKey]
+        }.getOrNull() ?: 512
         return ImageLoader.Builder(this).apply {
             components {
                 add(SvgDecoder.Factory())

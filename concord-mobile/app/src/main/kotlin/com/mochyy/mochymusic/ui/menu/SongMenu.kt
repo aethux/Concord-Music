@@ -196,6 +196,7 @@ fun SongMenu(
             val token = if (inLibrary) live.libraryRemoveToken else live.libraryAddToken
             token?.let { feedback -> coroutineScope.launch { YouTube.feedback(listOf(feedback)) } }
             database.query { update(live.toggleLibrary()) }
+            com.mochyy.mochymusic.utils.SongMarksCache.invalidate(live.id)
         }
     }
 
@@ -383,6 +384,7 @@ fun SongMenu(
                         database.query {
                             update(s)
                         }
+                        com.mochyy.mochymusic.utils.SongMarksCache.invalidate(live.id)
                         syncUtils.likeSong(s)
                     }
                 },

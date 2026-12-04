@@ -271,10 +271,6 @@ fun AddToPlaylistDialog(
     val proceed: (Playlist, List<String>) -> Unit = { playlist, ids ->
         scope.launch(Dispatchers.IO) {
             val shared = StagingAdds.isShared(context, playlist)
-            android.util.Log.w(
-                "Staging",
-                "proceed id=${playlist.id} editable=${playlist.playlist.isEditable} ids=${ids.size}",
-            )
             if (!shared) {
                 withContext(Dispatchers.Main) {
                     sheet[0]?.dismiss()
@@ -309,7 +305,6 @@ fun AddToPlaylistDialog(
             if (autoCreate) {
                 createStaging(playlist, ids)
             } else {
-                android.util.Log.w("Staging", "no staging for ${playlist.id}; offering/create auto=$autoCreate")
                 withContext(Dispatchers.Main) {
                     stagingOffer = playlist to ids
                 }

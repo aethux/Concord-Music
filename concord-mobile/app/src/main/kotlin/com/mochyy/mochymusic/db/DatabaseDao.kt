@@ -755,6 +755,10 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE id = :songId LIMIT 1")
     suspend fun getSongById(songId: String): Song?
 
+    /** The two marks rows wear, in one read for a whole screen. */
+    @Query("SELECT id, liked, inLibrary FROM song WHERE id IN (:ids)")
+    suspend fun songMarks(ids: List<String>): List<SongMarkRow>
+
     /** Songs saved in the library with this title, for telling one recording's releases apart. */
     @Transaction
     @Query("SELECT * FROM song WHERE title = :title AND inLibrary IS NOT NULL")
@@ -2337,6 +2341,13 @@ interface DatabaseDao {
         raw("PRAGMA wal_checkpoint(FULL)".toSQLiteQuery())
     }
 }
+
+/** id, favourite and library stamp for a batch of rows; see `songMarks`. */
+data class SongMarkRow(
+    val id: String,
+    val liked: Long,
+    val inLibrary: Long?,
+)
 
 /** One artist photo beside one of their song covers; see `artistCoverPairs`. */
 data class ArtistCoverPair(

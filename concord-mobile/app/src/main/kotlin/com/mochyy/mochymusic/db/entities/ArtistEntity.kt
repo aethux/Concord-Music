@@ -3,6 +3,7 @@ package com.mochyy.mochymusic.db.entities
 import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.music.innertube.YouTube
 import kotlinx.coroutines.CoroutineScope
@@ -12,7 +13,10 @@ import org.apache.commons.lang3.RandomStringUtils
 import java.time.LocalDateTime
 
 @Immutable
-@Entity(tableName = "artist")
+@Entity(
+    tableName = "artist",
+    indices = [Index(value = ["name"])],
+)
 data class ArtistEntity(
     @PrimaryKey val id: String,
     val name: String,

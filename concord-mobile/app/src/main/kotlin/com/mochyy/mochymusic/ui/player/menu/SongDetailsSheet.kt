@@ -379,6 +379,7 @@ private fun rememberArtistAvatar(artistId: String, name: String): State<String?>
         }?.resize(120, 120)
         if (url != null) {
             ArtistAvatars[artistId] = url
+            if (ArtistAvatars.size > 200) ArtistAvatars.keys.firstOrNull()?.let(ArtistAvatars::remove)
             value = url
         }
     }

@@ -17,7 +17,10 @@ import java.time.LocalDateTime
     indices = [
         Index(
             value = ["albumId"]
-        )
+        ),
+        Index(
+            value = ["title"]
+        ),
     ]
 )
 data class SongEntity(

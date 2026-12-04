@@ -89,9 +89,6 @@ fun IntegrationsScreen(navController: NavController) {
             },
         )
 
-
-        Spacer(Modifier.height(16.dp))
-
             IntegrationRow(
                 name = ScrobbleSite.LASTFM.label,
                 description = stringResource(R.string.integration_scrobbling_desc, ScrobbleSite.LASTFM.label),

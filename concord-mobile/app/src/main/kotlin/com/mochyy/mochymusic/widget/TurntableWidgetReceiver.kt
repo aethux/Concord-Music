@@ -25,6 +25,8 @@ class TurntableWidgetReceiver : AppWidgetProvider() {
             } catch (e: Exception) {
 
             }
+        } else {
+            WidgetLastState.draw(context)
         }
 
     }
@@ -34,6 +36,9 @@ class TurntableWidgetReceiver : AppWidgetProvider() {
 
         when (intent.action) {
             ACTION_TURNTABLE_PLAY_PAUSE, ACTION_TURNTABLE_NEXT, ACTION_TURNTABLE_PREVIOUS -> {
+                if (intent.action == ACTION_TURNTABLE_PLAY_PAUSE) {
+                    WidgetQuickState.flip(context, MusicWidgetReceiver.ACTION_PLAY_PAUSE)
+                }
 
                 val serviceIntent = Intent(context, MusicService::class.java).apply {
                     action = when (intent.action) {

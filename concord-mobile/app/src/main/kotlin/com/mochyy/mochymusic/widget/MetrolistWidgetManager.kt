@@ -72,6 +72,12 @@ class MochyWidgetManager @Inject constructor(
     var hasLyricWidgets = false
         private set
 
+    // the last song, kept on disk so a widget can show it when the app is not running at all
+    private val lastState
+        get() = context.getSharedPreferences("widget_last_state", Context.MODE_PRIVATE)
+    private val lastArtFile
+        get() = java.io.File(context.filesDir, "widget/last_art.png")
+
     /** One update at a time: they share the cached artwork, and they no longer run on one thread. */
     private val updating = kotlinx.coroutines.sync.Mutex()
 
@@ -96,10 +102,92 @@ class MochyWidgetManager @Inject constructor(
         progressOnly: Boolean = false,
         // one of Player.REPEAT_MODE_*, for the repeat button of the now playing 4x1 widget
         repeatMode: Int = 0,
+        // an already-decoded cover (the saved file when no player is running): skips the image loader,
+        // which cannot be awaited on a receiver's blocked thread
+        artwork: Bitmap? = null,
+        // the caller is the tap's own answer: draw it and hold older states off for a moment
+        optimistic: Boolean = false,
+        // the song is drawn but its stream is still on its way
+        loading: Boolean = false,
     ) = withContext(Dispatchers.Default) {
+        if (!optimistic && WidgetQuickState.holding() && title != WidgetQuickState.pendingTitle()) return@withContext
         updating.withLock {
-            drawWidgets(title, artist, artworkUri, isPlaying, isLiked, duration, currentPosition, currentLyric, nextLyric, album, progressOnly, repeatMode)
+            if (optimistic) WidgetQuickState.beginOptimistic(title = title)
+            drawWidgets(title, artist, artworkUri, isPlaying, isLiked, duration, currentPosition, currentLyric, nextLyric, album, progressOnly, repeatMode, artwork, loading)
         }
+    }
+
+    private fun saveLastSong(
+        title: String,
+        artist: String,
+        album: String,
+        isPlaying: Boolean,
+        isLiked: Boolean,
+        duration: Long,
+        position: Long,
+        lyric: String,
+        repeatMode: Int,
+        albumArt: Bitmap?,
+    ) {
+        if (title.isBlank()) return
+        runCatching {
+            lastState.edit()
+                .putString("title", title)
+                .putString("artist", artist)
+                .putString("album", album)
+                .putBoolean("playing", isPlaying)
+                .putBoolean("liked", isLiked)
+                .putLong("duration", duration)
+                .putLong("position", position)
+                .putString("lyric", lyric)
+                .putInt("repeat", repeatMode)
+                .putLong("at", System.currentTimeMillis())
+                .apply()
+            albumArt?.let { art ->
+                val file = lastArtFile
+                file.parentFile?.mkdirs()
+                file.outputStream().use { art.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            }
+        }
+    }
+
+    /** The player is gone: whatever it last showed is paused now, not playing. */
+    fun rememberStopped() {
+        runCatching {
+            if (lastState.getString("title", null).isNullOrBlank()) return
+            lastState.edit().putBoolean("playing", false).apply()
+        }
+    }
+
+    /**
+     * Draws the last song a player showed. Used when no service is running, so a widget reads the
+     * song it last played instead of "not playing anything"; returns false when nothing was ever
+     * played (the caller then draws its idle card).
+     */
+    suspend fun drawLastState(): Boolean {
+        val prefs = lastState
+        val title = prefs.getString("title", null)?.takeIf { it.isNotBlank() } ?: return false
+        // decoded here, not through the image loader: this runs on a receiver's blocked thread, and
+        // coil would need the main loop that is waiting for us
+        val art = withContext(Dispatchers.IO) {
+            lastArtFile.takeIf { it.exists() }?.let { file ->
+                runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+            }
+        }
+        updateWidgets(
+            title = title,
+            artist = prefs.getString("artist", "").orEmpty(),
+            artworkUri = null,
+            artwork = art,
+            isPlaying = false,
+            isLiked = prefs.getBoolean("liked", false),
+            duration = prefs.getLong("duration", 0L),
+            currentPosition = prefs.getLong("position", 0L),
+            currentLyric = prefs.getString("lyric", "").orEmpty(),
+            album = prefs.getString("album", "").orEmpty(),
+            repeatMode = prefs.getInt("repeat", 0),
+        )
+        return true
     }
 
     private suspend fun drawWidgets(
@@ -115,7 +203,12 @@ class MochyWidgetManager @Inject constructor(
         album: String,
         progressOnly: Boolean,
         repeatMode: Int,
+        artwork: Bitmap? = null,
+        loading: Boolean = false,
     ) {
+        // Nothing is playing: keep the last card rather than replacing it with "No song playing".
+        // The idle card is only for a widget that was never given a song.
+        if (title.isBlank() || title == context.getString(R.string.not_playing)) return
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val componentName = ComponentName(context, MusicWidgetReceiver::class.java)
         val widgetIds = appWidgetManager.getAppWidgetIds(componentName)
@@ -129,6 +222,11 @@ class MochyWidgetManager @Inject constructor(
         val dashboardIds = if (progressOnly) IntArray(0) else appWidgetManager.getAppWidgetIds(ComponentName(context, DashboardWidgetReceiver::class.java))
         val dashboardWideIds = if (progressOnly) IntArray(0) else appWidgetManager.getAppWidgetIds(ComponentName(context, DashboardWideWidgetReceiver::class.java))
         hasLyricWidgets = np2x2Ids.isNotEmpty() || np4x2Ids.isNotEmpty()
+        // the last song is kept even with no widget placed, so the first one added later has
+        // something to show. The artwork is added below, once one is actually there to draw it.
+        if (!progressOnly) {
+            saveLastSong(title, artist, album, isPlaying, isLiked, duration, currentPosition, currentLyric, repeatMode, null)
+        }
         if (widgetIds.isEmpty() && turntableWidgetIds.isEmpty() &&
             np2x2Ids.isEmpty() && np4x1Ids.isEmpty() && np4x2Ids.isEmpty() &&
             dashboardIds.isEmpty() && dashboardWideIds.isEmpty()
@@ -141,8 +239,12 @@ class MochyWidgetManager @Inject constructor(
             albumArt = cachedAlbumArt
             circularAlbumArt = cachedCircularAlbumArt
         } else {
-            albumArt = artworkUri?.let { loadAlbumArt(it, 300) }
+            albumArt = artwork ?: artworkUri?.let { loadAlbumArt(it, 300) }
             circularAlbumArt = albumArt?.let { getCircularBitmap(it) }
+            if (!progressOnly) {
+                // with a widget placed the cover is kept too, so the card survives the app closing
+                saveLastSong(title, artist, album, isPlaying, isLiked, duration, currentPosition, currentLyric, repeatMode, albumArt)
+            }
 
             cachedArtworkUri = artworkUri
             cachedAlbumArt = albumArt
@@ -235,18 +337,15 @@ class MochyWidgetManager @Inject constructor(
             }
         }
 
-        // the dashboard carries no progress line, so it is drawn once per song and play state, not on the tick
-        listOf(
-            dashboardIds to DashboardWidgetLook.DashboardForm.Card,
-            dashboardWideIds to DashboardWidgetLook.DashboardForm.Wide,
-        ).forEach { (ids, form) ->
-            ids.forEach { id ->
-                val options = appWidgetManager.getAppWidgetOptions(id)
-                appWidgetManager.updateAppWidget(
-                    id,
-                    createDashboardRemoteViews(id, options, form, title, artist, album, isPlaying, isLiked)
-                )
-            }
+        // the dashboard carries no progress line, so it is drawn once per song and play state, not
+        // on the tick. Its shape follows the size it was dragged to: wide, card, or tall.
+        (dashboardIds.toList() + dashboardWideIds.toList()).forEach { id ->
+            val options = appWidgetManager.getAppWidgetOptions(id)
+            val form = DashboardWidgetLook.formFor(options)
+            appWidgetManager.updateAppWidget(
+                id,
+                createDashboardRemoteViews(id, options, form, title, artist, album, isPlaying, isLiked, loading)
+            )
         }
     }
 
@@ -359,10 +458,16 @@ class MochyWidgetManager @Inject constructor(
         album: String,
         isPlaying: Boolean,
         isLiked: Boolean,
+        loading: Boolean = false,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, form.layoutRes)
+        views.setViewVisibility(
+            R.id.widget_dashboard_loading,
+            if (loading) android.view.View.VISIBLE else android.view.View.GONE,
+        )
         views.setTextViewText(R.id.widget_dashboard_title, title)
-        val subtitle = listOf(artist, album).filter { it.isNotBlank() }.joinToString(" - ")
+        // the card has one line here: the artist says more than a long "artist - album" that cuts off
+        val subtitle = artist.ifBlank { album }
         views.setTextViewText(
             R.id.widget_dashboard_subtitle,
             subtitle.ifBlank { context.getString(R.string.tap_to_open) },

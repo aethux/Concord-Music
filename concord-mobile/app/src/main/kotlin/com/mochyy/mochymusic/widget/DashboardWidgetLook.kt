@@ -30,12 +30,14 @@ object DashboardWidgetLook {
     const val MinScale = 80
     const val MaxScale = 120
     const val DefaultScale = 100
+    const val MinCorner = 8
+    const val MaxCorner = 32
+    const val DefaultCorner = 24
+
+    /** The card's palette: graphite by default, plus black, slate and a warm plum. */
+    val Tints = intArrayOf(0x1E232D, 0x000000, 0x2A3038, 0x2A1F24)
 
     // the card's colour, and the corner radius of the card
-    private const val SurfaceRed = 0x1E
-    private const val SurfaceGreen = 0x23
-    private const val SurfaceBlue = 0x2D
-    private const val SurfaceCornerDp = 24f
 
     private const val BaseArtRatio = 0.98f
     private const val FallbackWidthDp = 320f
@@ -57,6 +59,23 @@ object DashboardWidgetLook {
     ) {
         Card(R.layout.widget_dashboard, 19f, 13f, 28f, 110),
         Wide(R.layout.widget_dashboard_wide, 15f, 12f, 16f, 56),
+        /** a tall card (2 columns by 3-4 rows): artwork above the words, buttons under them */
+        Tall(R.layout.widget_dashboard_tall, 17f, 12f, 18f, 220),
+        /** one row: cover, song and the three buttons side by side */
+        Row(R.layout.widget_dashboard_row, 15f, 11f, 12f, 64),
+    }
+
+    /** The shape the placed size asks for, so one widget can be dragged from wide to tall. */
+    fun formFor(options: Bundle): DashboardForm {
+        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        return when {
+            width <= 0 || height <= 0 -> DashboardForm.Card
+            height <= 84 -> DashboardForm.Row
+            height > width * 1.25f -> DashboardForm.Tall
+            width > height * 2.4f -> DashboardForm.Wide
+            else -> DashboardForm.Card
+        }
     }
 
     fun opacity(context: Context, widgetId: Int): Int =
@@ -65,16 +84,28 @@ object DashboardWidgetLook {
     fun scale(context: Context, widgetId: Int): Int =
         prefs(context).getInt("scale_$widgetId", DefaultScale).coerceIn(MinScale, MaxScale)
 
-    fun save(context: Context, widgetId: Int, opacity: Int, scale: Int) {
+    fun corner(context: Context, widgetId: Int): Int =
+        prefs(context).getInt("corner_$widgetId", DefaultCorner).coerceIn(MinCorner, MaxCorner)
+
+    /** The card's colour, one of [tints]; stored as its RGB. */
+    fun tint(context: Context, widgetId: Int): Int =
+        prefs(context).getInt("tint_$widgetId", Tints.first())
+
+    fun save(context: Context, widgetId: Int, opacity: Int, scale: Int, corner: Int, tint: Int) {
         prefs(context).edit()
             .putInt("opacity_$widgetId", opacity.coerceIn(MinOpacity, MaxOpacity))
             .putInt("scale_$widgetId", scale.coerceIn(MinScale, MaxScale))
+            .putInt("corner_$widgetId", corner.coerceIn(MinCorner, MaxCorner))
+            .putInt("tint_$widgetId", tint)
             .apply()
     }
 
     // the launcher drops a widget's settings with the widget, so nothing is left behind
     fun forget(context: Context, widgetId: Int) {
-        prefs(context).edit().remove("opacity_$widgetId").remove("scale_$widgetId").apply()
+        prefs(context).edit()
+            .remove("opacity_$widgetId").remove("scale_$widgetId")
+            .remove("corner_$widgetId").remove("tint_$widgetId")
+            .apply()
     }
 
     // how much of the card's inner height the artwork takes; the size slider moves it, never past the card
@@ -82,10 +113,8 @@ object DashboardWidgetLook {
         (BaseArtRatio + (scale / 100f - 1f) * 0.8f).coerceIn(0.5f, 1f)
 
     // which shape a placed widget is, asked of the launcher rather than remembered
-    fun formOf(context: Context, widgetId: Int): DashboardForm {
-        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)?.provider?.className
-        return if (provider == DashboardWideWidgetReceiver::class.java.name) DashboardForm.Wide else DashboardForm.Card
-    }
+    fun formOf(context: Context, widgetId: Int): DashboardForm =
+        formFor(AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId))
 
     /** Writes the stored opacity and size into a card that is already filled with its song. */
     fun bind(context: Context, views: RemoteViews, widgetId: Int, options: Bundle, form: DashboardForm) {
@@ -105,15 +134,19 @@ object DashboardWidgetLook {
 
         val widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0).takeIf { it > 0 } ?: FallbackWidthDp.toInt()
         val heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0).takeIf { it > 0 } ?: form.fallbackHeightDp
-        val surface = surface(context, widgetId, (widthDp * density).toInt(), (heightDp * density).toInt())
+        val surface = surface(context, widgetId, (widthDp * density).toInt(), (heightDp * density).toInt(), form)
         views.setImageViewBitmap(R.id.widget_dashboard_surface, surface)
 
         // the artwork is a square; it never takes more than a share of the width, so the song and the
         // buttons always have room beside it
-        val artDp = minOf(
-            (heightDp - form.paddingDp) * artRatio(scale(context, widgetId)),
-            widthDp * 0.42f,
-        )
+        val artDp = if (form == DashboardForm.Tall) {
+            minOf(widthDp * 0.55f, heightDp * 0.42f)
+        } else {
+            minOf(
+                (heightDp - form.paddingDp) * artRatio(scale(context, widgetId)),
+                widthDp * 0.42f,
+            )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             views.setViewLayoutWidth(R.id.widget_dashboard_art, artDp, TypedValue.COMPLEX_UNIT_DIP)
             views.setViewLayoutHeight(R.id.widget_dashboard_art, artDp, TypedValue.COMPLEX_UNIT_DIP)
@@ -152,18 +185,20 @@ object DashboardWidgetLook {
         views.setOnClickPendingIntent(R.id.widget_dashboard_like, NowPlayingWidgetIntents.broadcast(context, receiver, MusicWidgetReceiver.ACTION_LIKE, 3))
     }
 
-    private fun surface(context: Context, widgetId: Int, widthPx: Int, heightPx: Int): Bitmap {
+    private fun surface(context: Context, widgetId: Int, widthPx: Int, heightPx: Int, @Suppress("UNUSED_PARAMETER") form: DashboardForm): Bitmap {
         val alpha = (opacity(context, widgetId) * 255 / 100)
-        val key = "${widthPx}x$heightPx:$alpha"
+        val corner = corner(context, widgetId)
+        val tint = tint(context, widgetId)
+        val key = "${widthPx}x$heightPx:$alpha:$corner:$tint"
         surfaces[key]?.let { return it }
 
         val density = context.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(alpha, SurfaceRed, SurfaceGreen, SurfaceBlue)
+            color = Color.argb(alpha, (tint shr 16) and 0xFF, (tint shr 8) and 0xFF, tint and 0xFF)
         }
-        val radius = SurfaceCornerDp * density
+        val radius = corner * density
         canvas.drawRoundRect(RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), radius, radius, paint)
         surfaces[key] = bitmap
         return bitmap

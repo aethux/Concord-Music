@@ -27,6 +27,8 @@ class MusicWidgetReceiver : AppWidgetProvider() {
             } catch (e: Exception) {
 
             }
+        } else {
+            WidgetLastState.draw(context)
         }
 
     }
@@ -56,6 +58,7 @@ class MusicWidgetReceiver : AppWidgetProvider() {
 
         when (intent.action) {
             ACTION_PLAY_PAUSE, ACTION_LIKE, ACTION_NEXT, ACTION_PREVIOUS -> {
+                WidgetQuickState.flip(context, intent.action)
 
                 val serviceIntent = Intent(context, MusicService::class.java).apply {
                     action = intent.action

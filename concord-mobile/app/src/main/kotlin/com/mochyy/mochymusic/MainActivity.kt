@@ -438,6 +438,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().handOffToLaunchIntro { introPlays }
         super.onCreate(savedInstanceState)
+        // a widget that lost its content (an update, a reboot) gets the last song back as soon as
+        // the app is opened, without waiting for playback to start
+        if (!com.mochyy.mochymusic.playback.MusicService.isRunning) {
+            kotlin.concurrent.thread(name = "widget-last-state") {
+                com.mochyy.mochymusic.widget.WidgetLastState.draw(applicationContext)
+            }
+        }
         // a tv that opens the phone app from an old shortcut gets the big-screen one instead
         if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN && isTelevision()) {
             startActivity(Intent(this, com.mochyy.mochymusic.ui.tv.TvActivity::class.java))

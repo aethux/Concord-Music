@@ -41,7 +41,9 @@ abstract class NowPlayingWidgetReceiver : AppWidgetProvider() {
 
             }
         } else {
-            // the app isn't running: show a tappable card instead of the preview text
+            // the app isn't running: the last song it played, still there
+            if (WidgetLastState.draw(context)) return
+            // nothing played yet: show a tappable card instead of the preview text
             val views = RemoteViews(context.packageName, layoutRes)
             bindIdle(context, views)
             views.setOnClickPendingIntent(android.R.id.background, NowPlayingWidgetIntents.openApp(context))
@@ -83,6 +85,7 @@ abstract class NowPlayingWidgetReceiver : AppWidgetProvider() {
             MusicWidgetReceiver.ACTION_PREVIOUS,
             MusicWidgetReceiver.ACTION_LIKE,
             MusicWidgetReceiver.ACTION_REPEAT -> {
+                WidgetQuickState.flip(context, intent.action)
                 val serviceIntent = Intent(context, MusicService::class.java).apply {
                     action = intent.action
                     putExtras(intent)
@@ -153,6 +156,20 @@ object NowPlayingWidgetIntents {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+    /**
+     * Straight to the player, skipping the receiver hop: a widget tap starts the service itself,
+     * which is the one thing that must happen anyway. The service flips the icon first thing.
+     */
+    fun service(context: Context, action: String, slot: Int): PendingIntent {
+        val intent = Intent(context, MusicService::class.java).apply { this.action = action }
+        return PendingIntent.getForegroundService(
+            context,
+            100 + slot,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
     // slot keeps the request codes of one widget's buttons apart
     fun broadcast(context: Context, receiver: Class<*>, action: String, slot: Int): PendingIntent {

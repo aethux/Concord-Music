@@ -118,4 +118,13 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+    <ProgressBar
+        android:id="@+id/widget_dashboard_loading"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="10dp"
+        android:indeterminate="true"
+        android:indeterminateTint="#FFFFFF"
+        android:visibility="gone" />
 </FrameLayout>

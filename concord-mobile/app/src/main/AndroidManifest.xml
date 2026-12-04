@@ -1225,6 +1225,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- the last song is drawn back into the widgets after an update or a reboot -->
+        <receiver
+            android:name=".widget.WidgetRefreshReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".playback.ExoDownloadService"
             android:exported="false"

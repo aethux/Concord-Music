@@ -3209,6 +3209,9 @@ class MusicService :
                 player.volume = targetVolume()
             }
         }
+        // the card follows the player's own item the moment it changes, before the database lookup
+        // behind the song flow has caught up: a skip must not sit on the old song while it loads
+        showItemOnWidgets(mediaItem)
         // the songs either side of the new one get their first seconds fetched, for a blended skip
         prefetchNeighbours()
 
@@ -4724,6 +4727,7 @@ class MusicService :
 
     override fun onDestroy() {
         isRunning = false
+        runCatching { widgetManager.rememberStopped() }
 
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         audioOutputs.release()
@@ -4787,9 +4791,10 @@ class MusicService :
                 toggleLike()
             }
             MusicWidgetReceiver.ACTION_NEXT -> {
-                // the same skip the app makes, so the widget keeps its crossfade and skip timing
+                // the queue's "next" can differ from what the transport picks, so the card keeps the
+                // current song and shows a loading mark until the real transition draws the next one
+                com.mochyy.mochymusic.widget.WidgetQuickState.loading(this, true)
                 transport.skipNext()
-                updateWidgetUI(player.isPlaying)
             }
             MusicWidgetReceiver.ACTION_PREVIOUS -> {
                 transport.skipPrevious()
@@ -4817,6 +4822,38 @@ class MusicService :
     // which lyric line the now playing widgets show; the scope is asked for each time because the service replaces it
     private val widgetLyrics by lazy {
         WidgetLyricTracker(this, CarLyricsSource(database, lyricsHelper), { scope }) { updateWidgetUI(player.isPlaying) }
+    }
+
+    /**
+     * Draws one media item's own metadata on the widgets: the transition already knows the title,
+     * artist, album, cover and length, so this is the earliest a new song can be shown.
+     */
+    private fun showItemOnWidgets(item: MediaItem?) {
+        val metadata = item?.mediaMetadata ?: return
+        val title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val artist = metadata.artist?.toString().orEmpty()
+        val album = metadata.albumTitle?.toString().orEmpty()
+        val artwork = metadata.artworkUri?.toString()
+        val duration = metadata.durationMs ?: 0L
+        val mediaId = item.mediaId
+        scope.launch {
+            val liked = runCatching { database.getSongById(mediaId)?.song?.liked == true }.getOrDefault(false)
+            runCatching {
+                widgetManager.updateWidgets(
+                    title = title,
+                    artist = artist,
+                    artworkUri = artwork,
+                    isPlaying = player.isPlaying,
+                    isLiked = liked,
+                    duration = duration,
+                    currentPosition = 0L,
+                    album = album,
+                    repeatMode = player.repeatMode,
+                    optimistic = true,
+                    loading = !player.isPlaying,
+                )
+            }
+        }
     }
 
     private fun updateWidgetUI(isPlaying: Boolean, progressOnly: Boolean = false) {

@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -78,16 +80,22 @@ class DashboardWidgetConfigActivity : ComponentActivity() {
                 val context = LocalContext.current
                 var opacity by remember { mutableIntStateOf(DashboardWidgetLook.opacity(context, widgetId)) }
                 var scale by remember { mutableIntStateOf(DashboardWidgetLook.scale(context, widgetId)) }
+                var corner by remember { mutableIntStateOf(DashboardWidgetLook.corner(context, widgetId)) }
+                var tint by remember { mutableIntStateOf(DashboardWidgetLook.tint(context, widgetId)) }
 
                 DashboardWidgetConfigScreen(
                     form = form,
                     opacity = opacity,
                     scale = scale,
+                    corner = corner,
+                    tint = tint,
                     onOpacity = { opacity = it },
                     onScale = { scale = it },
+                    onCorner = { corner = it },
+                    onTint = { tint = it },
                     onCancel = { finish() },
                     onSave = {
-                        DashboardWidgetLook.save(context, widgetId, opacity, scale)
+                        DashboardWidgetLook.save(context, widgetId, opacity, scale, corner, tint)
                         setResult(
                             RESULT_OK,
                             Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId),
@@ -106,8 +114,12 @@ private fun DashboardWidgetConfigScreen(
     form: DashboardWidgetLook.DashboardForm,
     opacity: Int,
     scale: Int,
+    corner: Int,
+    tint: Int,
     onOpacity: (Int) -> Unit,
     onScale: (Int) -> Unit,
+    onCorner: (Int) -> Unit,
+    onTint: (Int) -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -124,14 +136,17 @@ private fun DashboardWidgetConfigScreen(
         ) {
             Text(
                 text = stringResource(
-                    if (form == DashboardWidgetLook.DashboardForm.Wide) R.string.widget_dashboard_wide else R.string.widget_dashboard
+                    when (form) {
+                        DashboardWidgetLook.DashboardForm.Wide -> R.string.widget_dashboard_wide
+                        else -> R.string.widget_dashboard
+                    }
                 ),
                 color = Color.White,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(20.dp))
-            DashboardPreview(form = form, opacity = opacity, scale = scale)
+            DashboardPreview(form = form, opacity = opacity, scale = scale, corner = corner, tint = tint)
             Spacer(Modifier.height(24.dp))
             LabPanel {
                 LabSlider(
@@ -149,6 +164,47 @@ private fun DashboardWidgetConfigScreen(
                     onValueChange = { onScale(it.roundToInt()) },
                     valueRange = DashboardWidgetLook.MinScale.toFloat()..DashboardWidgetLook.MaxScale.toFloat(),
                 )
+                Spacer(Modifier.height(8.dp))
+                LabSlider(
+                    label = stringResource(R.string.widget_dashboard_corners),
+                    valueText = "$corner dp",
+                    value = corner.toFloat(),
+                    onValueChange = { onCorner(it.roundToInt()) },
+                    valueRange = DashboardWidgetLook.MinCorner.toFloat()..DashboardWidgetLook.MaxCorner.toFloat(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.widget_dashboard_colour),
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DashboardWidgetLook.Tints.forEach { preset ->
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color(preset))
+                                .then(
+                                    if (preset == tint) {
+                                        Modifier.border(
+                                            2.dp,
+                                            Color.White,
+                                            androidx.compose.foundation.shape.CircleShape,
+                                        )
+                                    } else {
+                                        Modifier.border(
+                                            1.dp,
+                                            Color.White.copy(alpha = 0.25f),
+                                            androidx.compose.foundation.shape.CircleShape,
+                                        )
+                                    }
+                                )
+                                .clickable { onTint(preset) },
+                        )
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
             Row(
@@ -170,16 +226,23 @@ private fun DashboardWidgetConfigScreen(
 
 // the same shape the widget draws, on a wallpaper-like backdrop so the opacity reads as it will at home
 @Composable
-private fun DashboardPreview(form: DashboardWidgetLook.DashboardForm, opacity: Int, scale: Int) {
+private fun DashboardPreview(
+    form: DashboardWidgetLook.DashboardForm,
+    opacity: Int,
+    scale: Int,
+    corner: Int,
+    tint: Int,
+) {
     val scaleFactor = scale / 100f
-    val card = Color(0xFF1E232D).copy(alpha = opacity / 100f)
+    val card = Color(tint).copy(alpha = opacity / 100f)
+    val radius = corner.dp
 
     if (form == DashboardWidgetLook.DashboardForm.Wide) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(72.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(radius))
                 .background(card)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -192,12 +255,35 @@ private fun DashboardPreview(form: DashboardWidgetLook.DashboardForm, opacity: I
             }
             PreviewButtons(iconSize = 15.dp, playSize = 20.dp, spread = false)
         }
+    } else if (form == DashboardWidgetLook.DashboardForm.Tall) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(RoundedCornerShape(radius))
+                .background(card)
+        ) {
+            val columnWidth = maxWidth
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+            ) {
+                PreviewArt(size = columnWidth * 0.42f, corner = 18.dp)
+                Spacer(Modifier.height(10.dp))
+                PreviewTitle(scaleFactor = scaleFactor, titleSp = 17f)
+                PreviewSubtitle(scaleFactor = scaleFactor, subtitleSp = 12f)
+                Spacer(Modifier.weight(1f))
+                PreviewButtons(iconSize = 18.dp, playSize = 26.dp, spread = true)
+            }
+        }
     } else {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.9f)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(radius))
                 .background(card)
         ) {
             val artSize = minOf(

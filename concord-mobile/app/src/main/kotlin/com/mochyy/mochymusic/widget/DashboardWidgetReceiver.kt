@@ -22,9 +22,11 @@ open class DashboardWidgetReceiver : AppWidgetProvider() {
     ) {
         if (MusicService.isRunning) {
             askServiceToRedraw(context)
-        } else {
-            // the app is not playing anything, so the widget draws its own resting card
-            appWidgetIds.forEach { DashboardWidgetLook.drawIdle(context, appWidgetManager, it, form) }
+        } else if (!WidgetLastState.draw(context)) {
+            // nothing has played yet, so the widget draws its own resting card
+            appWidgetIds.forEach {
+                DashboardWidgetLook.drawIdle(context, appWidgetManager, it, DashboardWidgetLook.formOf(context, it))
+            }
         }
     }
 
@@ -38,8 +40,8 @@ open class DashboardWidgetReceiver : AppWidgetProvider() {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
         if (MusicService.isRunning) {
             askServiceToRedraw(context)
-        } else {
-            DashboardWidgetLook.drawIdle(context, appWidgetManager, appWidgetId, form)
+        } else if (!WidgetLastState.draw(context)) {
+            DashboardWidgetLook.drawIdle(context, appWidgetManager, appWidgetId, DashboardWidgetLook.formOf(context, appWidgetId))
         }
     }
 
@@ -55,6 +57,7 @@ open class DashboardWidgetReceiver : AppWidgetProvider() {
             MusicWidgetReceiver.ACTION_NEXT,
             MusicWidgetReceiver.ACTION_PREVIOUS,
             MusicWidgetReceiver.ACTION_LIKE -> {
+                WidgetQuickState.flip(context, intent.action)
                 val serviceIntent = Intent(context, MusicService::class.java).apply {
                     action = intent.action
                     putExtras(intent)

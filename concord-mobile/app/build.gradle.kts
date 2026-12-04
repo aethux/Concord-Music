@@ -30,8 +30,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.concord.player"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -150,10 +150,18 @@ extensions.configure<ApplicationExtension> {
     // used to make `assembleRelease` unbuildable and left debug as the only variant anyone ever
     // ran — and a debug Compose build is several times slower per frame than release, so all
     // local performance impressions were being formed against the wrong binary.
-    val hasReleaseSigning = System.getenv("STORE_PASSWORD") != null &&
-        System.getenv("KEY_ALIAS") != null &&
-        System.getenv("KEY_PASSWORD") != null &&
-        file("keystore/release.keystore").exists()
+    // Concord's own signing key. The environment still wins in CI; locally the names live beside
+    // the keystore, so a release build does not depend on remembering a Mochy-era alias.
+    val concordKeystore = file("keystore/concord-release.keystore")
+    val concordPasswordFile = file("keystore/concord-release.password")
+    val concordAliasFile = file("keystore/concord-release.alias")
+    val releaseStorePassword = System.getenv("STORE_PASSWORD")
+        ?: concordPasswordFile.takeIf { it.exists() }?.readText()?.trim()
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")
+        ?: concordAliasFile.takeIf { it.exists() }?.readText()?.trim()
+        ?: "concord"
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD") ?: releaseStorePassword
+    val hasReleaseSigning = releaseStorePassword != null && releaseKeyAlias != null && concordKeystore.exists()
 
     signingConfigs {
         create("persistentDebug") {
@@ -164,10 +172,10 @@ extensions.configure<ApplicationExtension> {
         }
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file("keystore/release.keystore")
-                storePassword = System.getenv("STORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+                storeFile = concordKeystore
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
         getByName("debug") {

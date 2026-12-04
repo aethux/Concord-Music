@@ -1,21 +1,11 @@
-Changelog v3.0.4
+Concord 0.2.0
 
-(Bumped to match the OTA GitHub release)
+New: in-app reports. Shake the phone (or use Settings → Reports) to write a bug report or feature request; it keeps a screenshot and a short, sanitised log, and exports as a zip grouped by version.
 
-    Updated Artist and Album screens
+Widgets: the last song stays on the widget, controls answer instantly, next shows a loading mark, and the dashboard resizes from one row to a tall card with opacity, size, corner and colour settings.
 
-    Updated Settings page and all settings sections
+Playlists: adding to a collaborative Apple playlist puts songs in a "<playlist> · Concord staging" list you can move in Apple Music, with one staging list per shared playlist.
 
-    Pushed new screenshots
+Artists and covers: real artist credits, clear artist pages, full-resolution artwork and animated covers in the mini player.
 
-    Updated the website: mochy-music-web-com.vercel.app
-
-    Refreshed overall UI
-
-    Fixed source error
-
-    Updated UI of the player
-
-    Note: F-Droid build will not receive OTA updates
-
-    Improved overall stability
+Faster: batched list state, cached stream and search answers, and indexed lookups.

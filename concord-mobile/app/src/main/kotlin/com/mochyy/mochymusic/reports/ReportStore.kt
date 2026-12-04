@@ -29,6 +29,10 @@ data class StoredReport(
 
 object ReportStore {
 
+    // bumped whenever the folders change, so a settings screen showing counts redraws at once
+    private val _changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val changes: kotlinx.coroutines.flow.StateFlow<Int> = _changes
+
     private fun root(context: Context) = File(context.filesDir, "reports")
 
     fun save(
@@ -59,6 +63,7 @@ object ReportStore {
                 .put("screenshot", "$base.png")
                 .put("context", "$base-context.txt")
             json.writeText(jsonBody.toString(2))
+            _changes.value++
             StoredReport(version, kind, stamp, description, json, null, contextFile.takeIf { it.exists() })
         }.getOrNull()
     }
@@ -108,6 +113,17 @@ object ReportStore {
         val format = SimpleDateFormat("d MMM", Locale.getDefault())
         return counts.entries.joinToString(" · ") { (version, count) -> "$version: $count" }
     }
+
+    /** Deletes every report, or only one app version's folder. */
+    fun clear(context: Context, version: String? = null): Boolean = runCatching {
+        if (version == null) {
+            root(context).deleteRecursively()
+        } else {
+            File(root(context), version).deleteRecursively()
+        }
+        _changes.value++
+        true
+    }.getOrDefault(false)
 
     /** One zip, folders by version, screenshots beside their JSON. */
     fun exportZip(context: Context): File? = runCatching {

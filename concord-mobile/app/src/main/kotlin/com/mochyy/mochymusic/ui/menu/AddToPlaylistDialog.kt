@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,7 +46,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.applesync.ApplePlaylistWrites
+import com.mochyy.mochymusic.applesync.CollabStaging
+import com.mochyy.mochymusic.applesync.StagingPlaylist
 import com.mochyy.mochymusic.constants.LastAddedPlaylistKey
+import com.mochyy.mochymusic.constants.StagingCollabAddsKey
 import com.mochyy.mochymusic.db.entities.Playlist
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.ui.component.CreatePlaylistDialog
@@ -55,10 +61,13 @@ import com.mochyy.mochymusic.ui.component.PopupSheetHandle
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.SheetLabel
 import com.mochyy.mochymusic.ui.component.SheetPillButton
+import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.SheetSearchField
 import com.mochyy.mochymusic.viewmodels.PlaylistsViewModel
 import com.music.innertube.YouTube
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import java.text.Collator
@@ -160,6 +169,22 @@ fun AddToPlaylistDialog(
 
     var showCreate by remember { mutableStateOf(false) }
     var showDuplicate by remember { mutableStateOf(false) }
+    var stagingOffer by remember { mutableStateOf<Pair<Playlist, List<String>>?>(null) }
+    val (stagingEnabled, _) = com.mochyy.mochymusic.utils.rememberPreference(
+        StagingCollabAddsKey,
+        defaultValue = true,
+    )
+    val (autoCreate, onAutoCreate) = com.mochyy.mochymusic.utils.rememberPreference(
+        com.mochyy.mochymusic.constants.StagingCollabAutoCreateKey,
+        defaultValue = false,
+    )
+    // staging playlists are an implementation detail: the picker never offers them
+    val stagingIds by androidx.compose.runtime.produceState<Set<String>>(emptySet()) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { CollabStaging.all(context).values.map { it.stagingId }.toSet() }
+                .getOrDefault(emptySet())
+        }
+    }
     var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var songIds by remember { mutableStateOf<List<String>?>(null) }
     var duplicates by remember { mutableStateOf(emptyList<String>()) }
@@ -198,6 +223,100 @@ fun AddToPlaylistDialog(
         }
     }
 
+    val createStaging: (Playlist, List<String>) -> Unit = { target, ids ->
+        scope.launch(Dispatchers.IO) {
+            val made = ApplePlaylistWrites.createPlaylist(
+                context,
+                "${target.playlist.name} · Concord staging",
+            )
+            if (made == null) {
+                withContext(Dispatchers.Main) {
+                    stagingOffer = null
+                    menuState.dismiss()
+                }
+                return@launch
+            }
+            CollabStaging.remember(
+                context,
+                StagingPlaylist(
+                    targetId = target.id,
+                    targetName = target.playlist.name,
+                    stagingId = made.localId,
+                    remoteId = made.remoteId,
+                ),
+            )
+            val row = database.playlist(made.localId).firstOrNull()
+            if (row != null) {
+                addToPlaylistKeepingSync(context, database, row, ids, announce = false)
+            }
+            withContext(Dispatchers.Main) {
+                stagingOffer = null
+                menuState.dismiss()
+                sheet[0]?.dismiss()
+                currentOnDismiss()
+                TopToaster.show(
+                    text = context.getString(
+                        R.string.staging_created,
+                        row?.playlist?.name ?: "${target.playlist.name} · Concord staging",
+                        target.playlist.name,
+                    ),
+                    iconRes = R.drawable.playlist_add,
+                )
+            }
+        }
+    }
+
+    // Songs for a shared playlist cannot be written to it: Apple refuses every shape. They go to a
+    // normal "staging" playlist that exists in Apple Music too, so the person moves them there.
+    val proceed: (Playlist, List<String>) -> Unit = { playlist, ids ->
+        scope.launch(Dispatchers.IO) {
+            val shared = StagingAdds.isShared(context, playlist)
+            android.util.Log.w(
+                "Staging",
+                "proceed id=${playlist.id} editable=${playlist.playlist.isEditable} ids=${ids.size}",
+            )
+            if (!shared) {
+                withContext(Dispatchers.Main) {
+                    sheet[0]?.dismiss()
+                    currentOnDismiss()
+                }
+                addToPlaylistKeepingSync(context, database, playlist, ids)
+                return@launch
+            }
+            if (!stagingEnabled) {
+                withContext(Dispatchers.Main) {
+                    sheet[0]?.dismiss()
+                    currentOnDismiss()
+                    TopToaster.error(context.getString(R.string.apple_playlist_not_editable))
+                }
+                return@launch
+            }
+            val existing = CollabStaging.forTarget(context, playlist.id)
+            val existingRow = existing?.let { database.playlist(it.stagingId).firstOrNull() }
+            if (existing != null && existingRow != null) {
+                addToPlaylistKeepingSync(context, database, existingRow, ids, announce = false)
+                withContext(Dispatchers.Main) {
+                    sheet[0]?.dismiss()
+                    currentOnDismiss()
+                    TopToaster.show(
+                        text = context.getString(R.string.staging_added, existingRow.playlist.name, existing.targetName),
+                        iconRes = R.drawable.playlist_add,
+                    )
+                }
+                return@launch
+            }
+            // no staging playlist yet (or it was deleted in Apple Music)
+            if (autoCreate) {
+                createStaging(playlist, ids)
+            } else {
+                android.util.Log.w("Staging", "no staging for ${playlist.id}; offering/create auto=$autoCreate")
+                withContext(Dispatchers.Main) {
+                    stagingOffer = playlist to ids
+                }
+            }
+        }
+    }
+
     val pick: (Playlist) -> Unit = { playlist ->
         selectedPlaylist = playlist
         scope.launch(Dispatchers.IO) {
@@ -207,12 +326,26 @@ fun AddToPlaylistDialog(
             val ids = songIds.orEmpty()
             duplicates = database.playlistDuplicates(playlist.id, ids)
             if (duplicates.isNotEmpty()) {
-                showDuplicate = true
+                withContext(Dispatchers.Main) { showDuplicate = true }
             } else {
-                sheet[0]?.dismiss()
-                currentOnDismiss()
-                addToPlaylistKeepingSync(context, database, playlist, ids)
+                proceed(playlist, ids)
             }
+        }
+    }
+
+    // the offer rides the same sheet engine, over the add sheet
+    val offer = stagingOffer
+    LaunchedEffect(offer) {
+        if (offer == null) return@LaunchedEffect
+        val (target, ids) = offer
+        menuState.show {
+            StagingOfferSheet(
+                onCreate = { createStaging(target, ids) },
+                onCancel = {
+                    stagingOffer = null
+                    menuState.dismiss()
+                },
+            )
         }
     }
 
@@ -236,6 +369,7 @@ fun AddToPlaylistDialog(
                 ) {
                     AddToPlaylistContent(
                         playlists = playlists,
+                        excluded = stagingIds,
                         onPick = pick,
                         multi = multi,
                         picked = picked,
@@ -274,7 +408,7 @@ fun AddToPlaylistDialog(
                         currentOnDismiss()
                         val keep = songIds!!.filter { !duplicates.contains(it) }
                         val playlist = selectedPlaylist!!
-                        scope.launch(Dispatchers.IO) { addToPlaylistKeepingSync(context, database, playlist, keep) }
+                        proceed(playlist, keep)
                     },
                 ) {
                     Text(stringResource(R.string.skip_duplicates))
@@ -287,7 +421,7 @@ fun AddToPlaylistDialog(
                         currentOnDismiss()
                         val ids = songIds!!
                         val playlist = selectedPlaylist!!
-                        scope.launch(Dispatchers.IO) { addToPlaylistKeepingSync(context, database, playlist, ids) }
+                        proceed(playlist, ids)
                     },
                 ) {
                     Text(stringResource(R.string.add_anyway))
@@ -322,6 +456,7 @@ fun AddToPlaylistDialog(
 @Composable
 private fun AddToPlaylistContent(
     playlists: State<List<Playlist>>,
+    excluded: Set<String>,
     onPick: (Playlist) -> Unit,
     multi: Boolean,
     picked: Set<String>,
@@ -331,7 +466,7 @@ private fun AddToPlaylistContent(
     onAddMany: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    val all = playlists.value
+    val all = playlists.value.filter { it.id !in excluded }
 
     // Recents: the playlists touched last. Only worth a section of their own once there are more
     // playlists than it would show; with few, one list is simpler.
@@ -536,6 +671,45 @@ private fun PlaylistPickRow(
         if (showCheck) {
             Spacer(Modifier.width(12.dp))
             com.mochyy.mochymusic.ui.screens.library.PickerCheckbox(checked = checked)
+        }
+    }
+}
+
+
+/** The offer shown before the first staging playlist for a shared one is made. */
+@Composable
+private fun StagingOfferSheet(
+    onCreate: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    // read here, not passed in: the sheet keeps the lambda it first opened with, so a value from
+    // the dialog's composition would never move
+    val (autoCreate, onAutoCreate) = com.mochyy.mochymusic.utils.rememberPreference(
+        com.mochyy.mochymusic.constants.StagingCollabAutoCreateKey,
+        defaultValue = false,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+    ) {
+        Text(stringResource(R.string.staging_offer_title), fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.staging_offer_message),
+            fontSize = 13.sp,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(checked = autoCreate, onCheckedChange = onAutoCreate)
+            Text(stringResource(R.string.staging_offer_always), fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.staging_offer_not_now)) }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onCreate) { Text(stringResource(R.string.staging_offer_create)) }
         }
     }
 }

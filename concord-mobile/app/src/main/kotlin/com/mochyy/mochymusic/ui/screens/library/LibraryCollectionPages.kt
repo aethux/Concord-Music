@@ -289,6 +289,23 @@ internal fun LibraryPlaylistsPage(navController: NavController) {
         )
     }
 
+    val stagingTargets by androidx.compose.runtime.produceState<Map<String, String>>(emptyMap(), playlists) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.mochyy.mochymusic.applesync.CollabStaging.all(context).values
+                    .associate { it.stagingId to it.targetName }
+            }.getOrDefault(emptyMap())
+        }
+    }
+    val (hideStaging, onHideStaging) = com.mochyy.mochymusic.utils.rememberPreference(
+        com.mochyy.mochymusic.constants.HideStagingPlaylistsKey,
+        defaultValue = false,
+    )
+    val shownPlaylists = remember(playlists, stagingTargets, hideStaging) {
+        val visible = if (hideStaging) playlists.filter { it.id !in stagingTargets } else playlists
+        // staging ones sit at the bottom, after every normal playlist
+        visible.sortedBy { it.id in stagingTargets }
+    }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     if (showCreatePlaylist) {
         CreatePlaylistDialog(onDismiss = { showCreatePlaylist = false })
@@ -297,16 +314,23 @@ internal fun LibraryPlaylistsPage(navController: NavController) {
     LibraryCollectionPage(
         title = title,
         pageKey = "playlists",
-        items = playlists,
+        items = shownPlaylists,
         toEntry = { playlist ->
+            val stagingFor = stagingTargets[playlist.id]
             CollectionEntry(
                 id = playlist.id,
                 title = playlist.playlist.name,
-                subtitle = resources.getQuantityString(R.plurals.lib_song_count, playlist.songCount, playlist.songCount),
+                subtitle = if (stagingFor != null) {
+                    resources.getQuantityString(R.plurals.lib_song_count, playlist.songCount, playlist.songCount) +
+                        " · staging for $stagingFor"
+                } else {
+                    resources.getQuantityString(R.plurals.lib_song_count, playlist.songCount, playlist.songCount)
+                },
                 thumbnailUrl = playlist.thumbnails.firstOrNull(),
                 // the same key Home's cards use, so the playlist opens growing out of its cover
                 sharedElementKey = "playlist-${playlist.id}",
                 collaborative = playlist.id in collaborative,
+                staging = stagingFor != null,
             )
         },
         countText = { pluralStringResource(R.plurals.n_playlist, it, it) },
@@ -323,6 +347,17 @@ internal fun LibraryPlaylistsPage(navController: NavController) {
         navController = navController,
         sort = sort,
         folders = folderSections,
+        headerAction = if (stagingTargets.isEmpty()) {
+            null
+        } else {
+            {
+                com.mochyy.mochymusic.ui.component.detail.CircleAction(
+                    icon = R.drawable.hide_image,
+                    contentDescription = stringResource(R.string.staging_show_hide),
+                    onClick = { onHideStaging(!hideStaging) },
+                )
+            }
+        },
         onAdd = { showCreatePlaylist = true },
         onFolderMenu = { id, name ->
             menuState.show {

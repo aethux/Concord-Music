@@ -1410,6 +1410,15 @@ val HideSettingsDescriptionsKey = booleanPreferencesKey("hideSettingsDescription
 // no update popup on home and no update notification, the updater page still shows what's new when opened
 val HideUpdateNoticeKey = booleanPreferencesKey("hideUpdateNotice")
 
+/** Put songs for a shared playlist into a normal staging playlist instead of failing. On by default. */
+val StagingCollabAddsKey = booleanPreferencesKey("stagingCollabAdds")
+
+/** Never ask before making a staging playlist: create it on the first add. */
+val StagingCollabAutoCreateKey = booleanPreferencesKey("stagingCollabAutoCreate")
+
+/** Hide the staging playlists from the Playlists page. */
+val HideStagingPlaylistsKey = booleanPreferencesKey("hideStagingPlaylists")
+
 /** Shake the phone to open the in-app report sheet. Off unless asked for. */
 val ShakeToReportKey = booleanPreferencesKey("shakeToReport")
 val AudioQualityBadgeDevKey = booleanPreferencesKey("audioQualityBadgeDev")

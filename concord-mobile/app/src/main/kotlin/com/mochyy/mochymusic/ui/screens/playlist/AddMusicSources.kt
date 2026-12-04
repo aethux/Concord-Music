@@ -16,7 +16,11 @@ import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.ui.component.isImportedFile
+import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.menu.StagingAdds
 import com.mochyy.mochymusic.ui.menu.addToPlaylistKeepingSync
+import com.mochyy.mochymusic.utils.dataStore
+import kotlinx.coroutines.flow.first
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
 import com.music.innertube.YouTube
@@ -192,5 +196,16 @@ internal suspend fun addPicksToPlaylist(database: MusicDatabase, playlistId: Str
 
     // a playlist can only point at saved songs, for one already saved this does nothing
     database.withTransaction { fresh.forEach { insert(it) } }
-    addToPlaylistKeepingSync(context, database, playlist, ids)
+    if (StagingAdds.isShared(context, playlist)) {
+        val auto = runCatching {
+            context.dataStore.data.first()[com.mochyy.mochymusic.constants.StagingCollabAutoCreateKey] ?: false
+        }.getOrDefault(false)
+        if (!StagingAdds.add(context, database, playlist, ids, allowCreate = auto)) {
+            com.mochyy.mochymusic.ui.component.TopToaster.error(
+                context.getString(R.string.apple_playlist_not_editable),
+            )
+        }
+    } else {
+        addToPlaylistKeepingSync(context, database, playlist, ids)
+    }
 }

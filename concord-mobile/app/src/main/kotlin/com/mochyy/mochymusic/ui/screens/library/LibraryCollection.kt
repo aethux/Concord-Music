@@ -120,6 +120,8 @@ data class CollectionEntry(
     val collaborative: Boolean = false,
     // artists only: Apple's favourite, so a loved artist is marked wherever the list is drawn
     val favourite: Boolean = false,
+    // a staging playlist made for a shared one (Apple refuses writes into those)
+    val staging: Boolean = false,
 )
 
 /** A folder on a collection page: its own header, expanding in place to show what Apple put in it. */
@@ -351,6 +353,8 @@ fun <T> LibraryCollectionPage(
     rowWrapper: @Composable (item: T, row: @Composable () -> Unit) -> Unit = { _, row -> row() },
     /** a row that just came on screen, for pages that resolve something for it lazily */
     onVisible: ((T) -> Unit)? = null,
+    /** an extra control beside the grid/list switch, e.g. show or hide a section */
+    headerAction: (@Composable () -> Unit)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current
     val idle = remember { MutableStateFlow<MediaMetadata?>(null) }
@@ -415,6 +419,7 @@ fun <T> LibraryCollectionPage(
                     }
                     entry.collaborative -> { { CollaborativeMark(modifier = Modifier.padding(end = 6.dp), chip = false) } }
                     entry.favourite -> { { ArtistFavouriteMark() } }
+                    entry.staging -> { { StagingMark() } }
                     else -> null
                 },
             )
@@ -490,7 +495,12 @@ fun <T> LibraryCollectionPage(
                         )
                     }
                 },
-                actionsEnd = { ViewSwitch(grid = grid, onChange = { grid = it }) },
+                actionsEnd = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        headerAction?.invoke()
+                        ViewSwitch(grid = grid, onChange = { grid = it })
+                    }
+                },
                 sortControl = sort.control,
                 below = if (searching) {
                     {
@@ -671,6 +681,9 @@ internal fun CollectionTile(
             if (entry.favourite) {
                 ArtistFavouriteMark(chip = true, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
             }
+            if (entry.staging) {
+                StagingMark(chip = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -689,6 +702,37 @@ internal fun CollectionTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** The mark a staging playlist wears: a small add-into-a-list glyph, like the collaborative mark. */
+@Composable
+internal fun StagingMark(
+    chip: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (!chip) {
+        Icon(
+            painter = painterResource(R.drawable.playlist_add),
+            contentDescription = stringResource(R.string.staging_offer_title),
+            tint = Color.White.copy(alpha = 0.72f),
+            modifier = modifier.size(16.dp).padding(end = 6.dp),
+        )
+        return
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.playlist_add),
+            contentDescription = stringResource(R.string.staging_offer_title),
+            tint = Color.White,
+            modifier = Modifier.size(12.dp),
+        )
     }
 }
 

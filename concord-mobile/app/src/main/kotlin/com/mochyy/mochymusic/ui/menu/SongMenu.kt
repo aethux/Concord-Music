@@ -431,7 +431,8 @@ fun SongMenu(
             Spacer(Modifier.height(10.dp))
             SheetActionCardRow {
                 SheetActionCard(
-                    icon = if (shuffleOn) R.drawable.shuffle_on else R.drawable.shuffle,
+                    // the card's own dot already says "on"; shuffle_on carries a second one in the glyph
+                    icon = R.drawable.shuffle,
                     title = stringResource(R.string.shuffle),
                     onClick = { playerConnection.player.shuffleModeEnabled = !shuffleOn },
                     modifier = Modifier.weight(1f),
@@ -477,7 +478,13 @@ fun SongMenu(
                             onClick = {
                                 onDismiss()
                                 coroutineScope.launch(Dispatchers.IO) {
-                                    addToPlaylistKeepingSync(context, database, playlist, listOf(song.id))
+                                    if (StagingAdds.isShared(context, playlist)) {
+                                        // a shared playlist cannot take the row directly; the picker
+                                        // runs the staging offer for it
+                                        withContext(Dispatchers.Main) { showChoosePlaylistDialog = true }
+                                    } else {
+                                        addToPlaylistKeepingSync(context, database, playlist, listOf(song.id))
+                                    }
                                 }
                             }
                         )

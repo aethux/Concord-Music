@@ -227,6 +227,18 @@ private fun libraryItems(): List<SettingsItem> {
     val (autoMetadata, onAutoMetadataChange) = rememberPreference(LocalSongAutoMetadataKey, defaultValue = true)
     val (pauseSearchHistory, onPauseSearchHistoryChange) = rememberPreference(PauseSearchHistoryKey, defaultValue = false)
     val (reportPlays, onReportPlaysChange) = rememberPreference(YtReportPlaysKey, defaultValue = true)
+    val (stagingAdds, onStagingAdds) = rememberPreference(
+        com.mochyy.mochymusic.constants.StagingCollabAddsKey,
+        defaultValue = true,
+    )
+    val (hideStaging, onHideStaging) = rememberPreference(
+        com.mochyy.mochymusic.constants.HideStagingPlaylistsKey,
+        defaultValue = false,
+    )
+    val (autoStaging, onAutoStaging) = rememberPreference(
+        com.mochyy.mochymusic.constants.StagingCollabAutoCreateKey,
+        defaultValue = false,
+    )
     return listOf(
         switchItem(
             key = "Albums from liked songs",
@@ -236,6 +248,30 @@ private fun libraryItems(): List<SettingsItem> {
             icon = painterResource(R.drawable.album),
             checked = albumsFromLikes,
             onCheckedChange = onAlbumsFromLikesChange,
+        ),
+        switchItem(
+            key = "Staging for shared playlists",
+            title = "Staging for shared playlists",
+            description = "Apple won't accept songs into a shared playlist; put them in a normal staging playlist you can move from Apple Music.",
+            icon = painterResource(R.drawable.playlist_add),
+            checked = stagingAdds,
+            onCheckedChange = onStagingAdds,
+        ),
+        switchItem(
+            key = "Create staging playlists without asking",
+            title = "Create staging playlists without asking",
+            description = "When adding to a shared playlist, make its staging playlist straight away instead of showing the offer.",
+            icon = painterResource(R.drawable.playlist_add),
+            checked = autoStaging,
+            onCheckedChange = onAutoStaging,
+        ),
+        switchItem(
+            key = "Show staging playlists",
+            title = "Show staging playlists",
+            description = "Show the staging playlists at the bottom of the Playlists page.",
+            icon = painterResource(R.drawable.playlist_add),
+            checked = !hideStaging,
+            onCheckedChange = { onHideStaging(!it) },
         ),
         switchItem(
             key = "Local song auto metadata",

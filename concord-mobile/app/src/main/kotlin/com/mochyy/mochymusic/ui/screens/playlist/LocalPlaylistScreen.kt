@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEachReversed
 import androidx.compose.ui.util.fastSumBy
@@ -180,6 +181,13 @@ fun LocalPlaylistScreen(
     val queueTitle by playerConnection.queueTitle.collectAsState()
 
     val playlist by viewModel.playlist.collectAsState()
+    // a staging playlist made for a shared one: it opens in Apple Music so the songs can be moved
+    val stagingInfo by produceState<com.mochyy.mochymusic.applesync.StagingPlaylist?>(null, playlist?.id) {
+        val id = playlist?.id
+        value = withContext(Dispatchers.IO) {
+            id?.let { runCatching { com.mochyy.mochymusic.applesync.CollabStaging.forStaging(context, it) }.getOrNull() }
+        }
+    }
     // more than one person can edit it: the sidecar's answer, joined by the local playlist id
     val collaborative by produceState(false, playlist?.id) {
         val id = playlist?.id
@@ -333,6 +341,10 @@ fun LocalPlaylistScreen(
                             ) {
                                 return@launch
                             }
+                            com.mochyy.mochymusic.applesync.CollabStaging.forget(
+                                context.applicationContext,
+                                target.playlist.id,
+                            )
                             database.query {
                                 delete(target.playlist)
                             }
@@ -706,6 +718,16 @@ fun LocalPlaylistScreen(
                     },
                 )
             }
+            stagingInfo?.let { staging ->
+                item(key = "staging_banner") {
+                    StagingBanner(
+                        staging = staging,
+                        onOpen = {
+                            uriHandler.openUri("https://music.apple.com/library/playlist/${staging.remoteId}")
+                        },
+                    )
+                }
+            }
         }
 
         itemsIndexed(
@@ -1059,4 +1081,39 @@ private fun playlistSortLabel(type: PlaylistSongSortType): Int = when (type) {
     PlaylistSongSortType.NAME -> R.string.sort_by_name
     PlaylistSongSortType.ARTIST -> R.string.sort_by_artist
     PlaylistSongSortType.PLAY_TIME -> R.string.sort_by_play_time
+}
+
+
+/** A staging playlist's header note and the way into Apple Music, where its songs are moved. */
+@Composable
+private fun StagingBanner(
+    staging: com.mochyy.mochymusic.applesync.StagingPlaylist,
+    onOpen: () -> Unit,
+) {
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Staging for ${staging.targetName}",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            )
+            Text(
+                text = "Move these songs into the shared playlist in Apple Music.",
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+            )
+        }
+        TextButton(onClick = onOpen) {
+            Text(stringResource(R.string.staging_open_apple))
+        }
+    }
 }

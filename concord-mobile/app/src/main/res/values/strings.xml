@@ -646,4 +646,13 @@
     <string name="eight_d_preset_balanced">Balanced</string>
     <string name="eight_d_preset_extreme">Extreme</string>
     <string name="integration_apple_desc">Your account, library sync, matching and background refresh</string>
+    <string name="staging_offer_title">Shared playlist</string>
+    <string name="staging_offer_message">Apple blocks adds to shared playlists. Create a staging playlist in Apple Music, then move the songs into the shared one yourself.</string>
+    <string name="staging_offer_always">Always create it, don\'t ask again</string>
+    <string name="staging_offer_create">Create staging</string>
+    <string name="staging_offer_not_now">Not now</string>
+    <string name="staging_added">Added to %1$s · for %2$s</string>
+    <string name="staging_created">Added to %1$s · move them into %2$s in Apple Music</string>
+    <string name="staging_open_apple">Open in Apple Music</string>
+    <string name="staging_show_hide">Show or hide staging playlists</string>
 </resources>

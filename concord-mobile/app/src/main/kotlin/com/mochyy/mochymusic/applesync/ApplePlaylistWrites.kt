@@ -406,7 +406,9 @@ object ApplePlaylistWrites {
             refused(context, entry, "REPLACE_TRACKS", "WRITES_DISABLED")
             return false
         }
-        if (!playlist.isEditable) {
+        val collaborative = runCatching { entry.dao().playlistMeta(playlistId)?.collaborative == true }.getOrDefault(false)
+        if (!playlist.isEditable || collaborative) {
+            android.util.Log.w("Staging", "pushTracks refused $playlistId (editable=${playlist.isEditable} collab=$collaborative)")
             // a collaborative playlist reports canEdit:false even for its owner, and Apple answers
             // 500 "Unable to update tracks" to every write shape on it (probed 2026-11-28, four
             // shapes, including a PUT of the list unchanged) — so the refusal is right, and it is a

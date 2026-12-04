@@ -961,6 +961,16 @@ class MainActivity : ComponentActivity() {
                             com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current,
                         ),
                     ) {
+                    // shake (when enabled) or the settings row opens the report sheet and photographed
+                    // screen; nothing here needs a layout slot
+                    val (shakeToReport, _) = rememberPreference(
+                        com.mochyy.mochymusic.constants.ShakeToReportKey,
+                        defaultValue = false,
+                    )
+                    com.mochyy.mochymusic.reports.ShakeToReport(enabled = shakeToReport)
+                    com.mochyy.mochymusic.reports.ReportHost(
+                        route = { navController.currentDestination?.route },
+                    )
                     com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationOpener(requests = openDevicesRequests)
                     // a phone paired before android 17 can't reach its devices until it's allowed on the wi-fi again
                     val linkPaired = remember { !isTelevision() && com.mochyy.mochymusic.link.phone.PhoneLinkHost.hasPairedDevices(this@MainActivity) }

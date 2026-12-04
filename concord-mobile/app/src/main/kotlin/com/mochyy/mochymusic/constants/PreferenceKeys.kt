@@ -1409,6 +1409,9 @@ const val PlayerNavBarDefault = false
 val HideSettingsDescriptionsKey = booleanPreferencesKey("hideSettingsDescriptions")
 // no update popup on home and no update notification, the updater page still shows what's new when opened
 val HideUpdateNoticeKey = booleanPreferencesKey("hideUpdateNotice")
+
+/** Shake the phone to open the in-app report sheet. Off unless asked for. */
+val ShakeToReportKey = booleanPreferencesKey("shakeToReport")
 val AudioQualityBadgeDevKey = booleanPreferencesKey("audioQualityBadgeDev")
 val YtVideoBackgroundLyricsSyncKey = booleanPreferencesKey("ytVideoBackgroundLyricsSync")
 val ForceYtBackdropBlur1500Key = booleanPreferencesKey("forceYtBackdropBlur1500")

@@ -91,6 +91,8 @@ class App : Application(), SingletonImageLoader.Factory {
         if (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "fast") {
             Timber.plant(Timber.DebugTree())
         }
+        // the report sheet keeps a short sanitised tail of these for context
+        runCatching { Timber.plant(com.mochyy.mochymusic.reports.ReportLogTree()) }
 
         PreferencesCache.start(this, applicationScope)
         // tokens saved before the vault existed are sealed on the first start after the update

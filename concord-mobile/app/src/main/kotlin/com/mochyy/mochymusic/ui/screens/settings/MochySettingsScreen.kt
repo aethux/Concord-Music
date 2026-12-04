@@ -520,6 +520,18 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         // pages the modules that are on bring to settings, right under modules
                         com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsPages(open = open, selected = selected)
                     }
+
+                    Spacer(Modifier.height(18.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                    ) {
+                        SettingsSection(
+                            title = stringResource(R.string.settings_section_reports),
+                            items = reportSettingsItems(),
+                        )
+                    }
                 }
             }
 

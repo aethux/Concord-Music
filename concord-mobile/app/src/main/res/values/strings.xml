@@ -405,6 +405,7 @@
     <string name="share_card_share_link">Share link</string>
     <string name="share_card_copy_link">Copy link</string>
     <string name="share_card_service">Apple Music</string>
+    <string name="lib_favourites_only">Favourites only</string>
     <string name="share_card_mark">CONCORD</string>
     <string name="queue_prompt_title">Queue is playing</string>
     <string name="queue_prompt_clear">Clear queue and play</string>

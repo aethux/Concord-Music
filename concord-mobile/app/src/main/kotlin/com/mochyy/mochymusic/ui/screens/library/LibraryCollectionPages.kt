@@ -175,10 +175,20 @@ internal fun LibraryArtistsPage(navController: NavController) {
         )
     }
 
+    // Concord: a filter for the favourites only, next to the grid/list switch
+    var favouritesOnly by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     LibraryCollectionPage(
         title = title,
         pageKey = "artists",
-        items = artists,
+        items = if (favouritesOnly) artists.filter { it.artist.bookmarkedAt != null } else artists,
+        headerAction = {
+            ViewSwitchButton(
+                icon = R.drawable.favorite,
+                description = stringResource(R.string.lib_favourites_only),
+                selected = favouritesOnly,
+                onClick = { favouritesOnly = !favouritesOnly },
+            )
+        },
         toEntry = { artist ->
             CollectionEntry(
                 id = artist.id,

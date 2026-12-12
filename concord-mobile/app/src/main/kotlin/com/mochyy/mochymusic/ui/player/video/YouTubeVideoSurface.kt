@@ -10,6 +10,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +99,12 @@ fun DriveYouTubeVideo(
     // While the video is on screen it owns the sound even when paused, so the badge keeps naming
     // the video's codec; the song takes over again only when the video leaves (or the app does).
     val onScreen = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    // Concord: a video does not follow the app into the background. Left alone, the picture stopped
+    // and the muted song underneath took the sound over, which read as the app switching to the
+    // audio stream. Backgrounding with a video up pauses playback instead.
+    LaunchedEffect(onScreen) {
+        if (!onScreen) playerConnection.pause()
+    }
     LaunchedEffect(session, onScreen, audioFromVideo, streams) {
         // only hand the sound to the video when it really has a soundtrack to hand it to
         val heard = audioFromVideo && onScreen && streams.hasAudio
@@ -124,8 +131,22 @@ fun DriveYouTubeVideo(
         return positionAt?.invoke(songMs) ?: if (duration > 0L) songMs % duration else null
     }
 
-    LaunchedEffect(session, streams) {
-        session.load(streams, quality, autoCap, target(playerConnection.player.currentPosition) ?: 0L)
+    // Concord: choosing a different video for the song that is playing used to drop the new video
+    // in at whatever point the old one had reached. A different video starts the song over, so
+    // both begin at the top instead of two thirds in.
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    var loadedVideo by remember(mediaMetadata?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session, streams, video.videoId) {
+        val previous = loadedVideo
+        val restart = previous != null && previous != video.videoId
+        loadedVideo = video.videoId
+        if (restart) playerConnection.player.seekTo(0)
+        session.load(
+            streams,
+            quality,
+            autoCap,
+            if (restart) 0L else target(playerConnection.player.currentPosition) ?: 0L,
+        )
     }
     LaunchedEffect(session, quality, autoCap) { session.setQuality(quality, autoCap) }
 

@@ -1063,6 +1063,7 @@
     <string name="experimental_stream_backend_classic">Classic only</string>
     <string name="experimental_stream_backend_detail">How YouTube songs find their stream. InnerTubeX tries first, and anything it can\'t play goes to the classic finder, so songs keep playing either way. Classic only skips InnerTubeX. Tap to switch</string>
     <string name="video_mode_whole_video">Show the whole video</string>
+    <string name="video_mode_lyrics_over_video">Lyrics over the video</string>
     <string name="video_mode_whole_video_desc">Off, the video is zoomed in to fill the screen</string>
     <plurals name="video_mode_seek_seconds">
         <item quantity="one">%d second</item>

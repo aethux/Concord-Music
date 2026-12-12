@@ -39,6 +39,7 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.VideoQuality
 import com.mochyy.mochymusic.constants.VideoModeWholeVideoKey
+import com.mochyy.mochymusic.constants.VideoModeLyricsKey
 import com.mochyy.mochymusic.constants.VideoQualityKey
 import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -80,6 +81,8 @@ internal fun VideoModeMenu(
     val track by connection.uiState.trackInfo.collectAsState()
     val (quality) = rememberEnumPreference(VideoQualityKey, VideoQuality.AUTO)
     val (wholeVideo, setWholeVideo) = rememberPreference(VideoModeWholeVideoKey, defaultValue = false)
+    // Concord: the line of lyrics drawn under a full-screen video, for someone watching the picture
+    val (lyricsOverVideo, setLyricsOverVideo) = rememberPreference(VideoModeLyricsKey, defaultValue = true)
     var showQuality by remember { mutableStateOf(false) }
     var showProvider by remember { mutableStateOf(false) }
     var showOffset by remember { mutableStateOf(false) }
@@ -188,6 +191,13 @@ internal fun VideoModeMenu(
                     title = stringResource(R.string.video_mode_whole_video),
                     onClick = { setWholeVideo(!wholeVideo) },
                     trailing = { AppSwitch(checked = wholeVideo, onCheckedChange = setWholeVideo) },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                MenuRow(
+                    icon = R.drawable.lyrics,
+                    title = stringResource(R.string.video_mode_lyrics_over_video),
+                    onClick = { setLyricsOverVideo(!lyricsOverVideo) },
+                    trailing = { AppSwitch(checked = lyricsOverVideo, onCheckedChange = setLyricsOverVideo) },
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 // a playing video can be swapped for the right one, a song with none can have one found

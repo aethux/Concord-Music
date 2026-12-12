@@ -515,6 +515,8 @@ val VideoModeReturnStyleKey = stringPreferencesKey("videoModeReturnStyle")
 
 // the full video mode shows the whole picture with room round it, instead of zooming it to fill the screen
 val VideoModeWholeVideoKey = booleanPreferencesKey("videoModeWholeVideo")
+// Concord: the lyrics line under a full-screen video, off for someone who just wants the picture
+val VideoModeLyricsKey = booleanPreferencesKey("videoModeLyricsOn")
 
 val LocalSongAutoMetadataKey = booleanPreferencesKey("local_song_auto_metadata")
 

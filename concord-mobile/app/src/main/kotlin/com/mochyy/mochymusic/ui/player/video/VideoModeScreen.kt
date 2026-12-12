@@ -198,6 +198,8 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
     val turned = !isLandscapeWindow()
     // zoomed to fill by default, the menu's switch eases it out to the whole picture and back
     val (wholeVideo) = rememberPreference(VideoModeWholeVideoKey, defaultValue = false)
+    // Concord: "Lyrics over the video" in the video menu; off means just the picture
+    val (lyricsOverVideo) = rememberPreference(com.mochyy.mochymusic.constants.VideoModeLyricsKey, defaultValue = true)
     val fit = animateFloatAsState(
         targetValue = if (wholeVideo) 1f else 0f,
         animationSpec = tween(FitMs, easing = FastOutSlowInEasing),
@@ -239,6 +241,7 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
                         seekClock = seekClock,
                         controls = controls,
                         fit = { fit.value },
+                        lyricsOverVideo = lyricsOverVideo,
                         onClose = { sheet?.collapseSoft() },
                         onExitFullScreen = actions.onExitVideoMode,
                     )
@@ -305,6 +308,7 @@ private fun VideoModeLayout(
     seekClock: () -> Long,
     controls: () -> Float,
     fit: () -> Float,
+    lyricsOverVideo: Boolean,
     onClose: () -> Unit,
     onExitFullScreen: () -> Unit,
 ) {
@@ -439,7 +443,7 @@ private fun VideoModeLayout(
                     },
             )
 
-            if (regularMounted) {
+            if (regularMounted && lyricsOverVideo) {
                 VideoRegularLyrics(
                     lyrics = lyrics,
                     look = look,

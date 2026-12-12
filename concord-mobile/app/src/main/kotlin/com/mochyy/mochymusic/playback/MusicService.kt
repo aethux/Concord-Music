@@ -2331,7 +2331,10 @@ class MusicService :
             null
         }
         val first = queue.firstSongId ?: status?.items?.getOrNull(status.mediaItemIndex)?.mediaId
-        if (first != null) warmPick(first)
+        // Concord (#17): warming used to be awaited here, so a pick waited on a network fetch before
+        // the timeline was swapped. The swap happens now and the stream warms beside it; whichever
+        // finishes first, the player has the same URL cache to work with.
+        if (first != null) scope.launch { runCatching { warmPick(first) } }
         return status
     }
 

@@ -404,7 +404,15 @@ class PlayerConnection(
         ).remoteControl()
     }
 
-    fun playQueue(queue: Queue, shuffle: Boolean = false) {
+    fun playQueue(queue: Queue, shuffle: Boolean = false, ask: Boolean = true) {
+        // Concord: Apple's question, only when something is actually playing. The service's own
+        // queue changes (next track, fallbacks, restores) never come through here.
+        if (ask && !QueuePrompt.answering && player.currentMediaItem != null &&
+            (player.isPlaying || player.playWhenReady)
+        ) {
+            QueuePrompt.ask(queue, shuffle)
+            return
+        }
         if (remote?.takeQueue(queue) == true) return
         if (!playerReadinessFlow.value) {
             Timber.tag(TAG).w("playQueue called before player ready; delegating to service")

@@ -401,6 +401,15 @@
 
     <!-- Queue Title -->
     <string name="queue_all_songs">All songs</string>
+    <string name="share_card_share">Share card</string>
+    <string name="share_card_share_link">Share link</string>
+    <string name="share_card_copy_link">Copy link</string>
+    <string name="share_card_service">Apple Music</string>
+    <string name="share_card_mark">CONCORD</string>
+    <string name="queue_prompt_title">Queue is playing</string>
+    <string name="queue_prompt_clear">Clear queue and play</string>
+    <string name="queue_prompt_next">Play next</string>
+    <string name="queue_prompt_now">Play now, keep queue</string>
     <string name="queue_searched_songs">Searched songs</string>
 
     <!-- Notification name -->

@@ -1019,6 +1019,8 @@ private fun PlayerSheet(
                                             title = song.song.title,
                                             items = listOf(song.toMediaItem()),
                                         ),
+                                        // putting the song back after a video is not a new selection
+                                        ask = false,
                                     )
                                 }
                                 TopToaster.show(appleVideoContext.getString(R.string.apple_video_stopped))

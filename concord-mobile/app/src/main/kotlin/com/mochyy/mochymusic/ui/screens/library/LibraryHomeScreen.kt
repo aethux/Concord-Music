@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,13 @@ fun LibraryHomeScreen(
     val localImports by importViewModel.localImports.collectAsState()
 
     var tab by rememberSaveable { mutableStateOf(LibraryTab.All) }
+    // Concord: Apple artist rows have no picture until something resolves it. The Artists page did
+    // that lazily; the Library card showed four empty frames until then (#5).
+    val cardArtists = remember(artists) { artists.take(4) }
+    LaunchedEffect(cardArtists.map { it.id }) {
+        cardArtists.forEach { viewModel.ensureArtistImage(it.id) }
+    }
+
     // only the open tab's shelf is collected; null while it is first read
     val shelfData = tab.shelf?.let { collectShelfTabData(viewModel, it) }
     val localActions = rememberLocalImportActions(importViewModel)
@@ -167,6 +175,10 @@ fun LibraryHomeScreen(
     // Cider's library refresh: pull down and Apple's library is read again, through the one refresh
     // the app already has (the foreground service), so the gesture and the settings' button agree.
     val appleSync = AppleSyncStatus.progress
+    // Concord (#8): the count is held in the view model — the last settled number — so a refresh
+    // never shows the duplicate rows its final merge is about to fold, even if this screen is
+    // opened mid-sync.
+    val settledArtistCount by viewModel.settledArtistCount.collectAsState()
 
     Box(modifier = modifier.fillMaxSize()) {
         LibraryScaffold(
@@ -232,8 +244,15 @@ fun LibraryHomeScreen(
                     libraryAllTab(
                         pinnedItems = pinnedItems,
                         songs = songs,
-                        artists = artists.size,
-                        artistCovers = artists.take(4).map { it.artist.thumbnailUrl },
+                        artists = settledArtistCount,
+                        artistCovers = cardArtists.map { artist ->
+                            artist.artist.thumbnailUrl
+                                ?: songs.firstOrNull { song ->
+                                    song.artists.any { credit ->
+                                        credit.id == artist.id || credit.name == artist.artist.name
+                                    }
+                                }?.song?.thumbnailUrl
+                        },
                         albums = albums.size,
                         albumCovers = albums.take(4).map { it.album.thumbnailUrl },
                         playlists = playlists.size,

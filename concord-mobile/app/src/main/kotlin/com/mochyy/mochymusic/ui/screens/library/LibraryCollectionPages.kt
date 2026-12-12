@@ -315,6 +315,10 @@ internal fun LibraryPlaylistsPage(navController: NavController) {
         title = title,
         pageKey = "playlists",
         items = shownPlaylists,
+        // Concord: Apple's own favourites playlist stays at the top under every sort
+        pinnedFirst = { playlist ->
+            playlist.playlist.name.trim().lowercase() in com.mochyy.mochymusic.applesync.AppleGuard.AutoManagedNames
+        },
         toEntry = { playlist ->
             val stagingFor = stagingTargets[playlist.id]
             CollectionEntry(
@@ -351,9 +355,11 @@ internal fun LibraryPlaylistsPage(navController: NavController) {
             null
         } else {
             {
-                com.mochyy.mochymusic.ui.component.detail.CircleAction(
+                // the same 26 dp icon button the grid/list switch uses, so the header reads as one row
+                ViewSwitchButton(
                     icon = R.drawable.hide_image,
-                    contentDescription = stringResource(R.string.staging_show_hide),
+                    description = stringResource(R.string.staging_show_hide),
+                    selected = !hideStaging,
                     onClick = { onHideStaging(!hideStaging) },
                 )
             }

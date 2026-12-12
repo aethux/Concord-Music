@@ -35,6 +35,9 @@ import com.mochyy.mochymusic.db.entities.SongEntity
 import com.mochyy.mochymusic.db.entities.SongSource
 import com.mochyy.mochymusic.db.entities.isInLibrary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -97,6 +100,12 @@ constructor(
 
     val artists = database.artists(ArtistSortType.CREATE_DATE, true)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // Concord (#8): the sync's last phase merges the duplicate artist rows it just created, so the
+    // raw count climbs then folds back on every refresh. The card shows this — the last number seen
+    // while no sync was running — so it no longer jumps to the duplicate count.
+    private val _settledArtistCount = MutableStateFlow(0)
+    val settledArtistCount: kotlinx.coroutines.flow.StateFlow<Int> = _settledArtistCount.asStateFlow()
 
     // saved albums first, newest on top, then the ones your added songs come from, liked ones too when the old way is on
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -196,6 +205,21 @@ constructor(
     }
 
     init {
+        viewModelScope.launch {
+            // "busy" is more than running: the sync marks the song half finished before the
+            // playlists, reconcile and artist merge still run, with a phase sentence left behind.
+            // Releasing on running=false showed the duplicate count for those seconds (#8).
+            val syncing = androidx.compose.runtime.snapshotFlow {
+                val p = com.mochyy.mochymusic.applesync.AppleSyncStatus.progress
+                p.running || p.inBackground || p.phase.isNotEmpty()
+            }
+                .distinctUntilChanged()
+                // and a short hold on the release, so the gap between those two finish calls can't
+                // slip the churn through for a frame
+                .debounce(700)
+            combine(artists, syncing) { rows, busy -> rows.size to busy }
+                .collect { (size, busy) -> if (!busy) _settledArtistCount.value = size }
+        }
         // Imports made before library songs had their own place left them in a playlist, or out of
         // the Library entirely; put them where they belong (once - it finds nothing to do after).
         viewModelScope.launch(Dispatchers.IO) {

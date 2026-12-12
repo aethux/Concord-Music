@@ -179,6 +179,9 @@ private sealed interface CollectionRow<out T> {
         val items: List<Pair<T, CollectionEntry>>,
         val expanded: Boolean,
     ) : CollectionRow<T>
+
+    /** Blank space between two groups: the pinned card and whatever follows it. */
+    class Gap(override val key: String, val height: androidx.compose.ui.unit.Dp) : CollectionRow<Nothing>
 }
 
 // what the page shows, worked out off the main thread: rows in index order, the letters on the rail and where each starts
@@ -202,6 +205,7 @@ private fun <T> layoutOf(
     sort: CollectionSorting<T>?,
     folders: List<CollectionFolder<T>> = emptyList(),
     expandedFolders: Set<String> = emptySet(),
+    pinnedFirst: ((T) -> Boolean)? = null,
 ): CollectionLayout<T> {
     val pairs = items.map { it to toEntry(it) }
     val q = query.trim()
@@ -212,21 +216,29 @@ private fun <T> layoutOf(
     }
     // folders are the page's own structure: a search has to search everything, so it goes flat
     if (folders.isNotEmpty() && q.isEmpty()) {
-        return foldLayout(items, visible, toEntry, grid, sort, folders, expandedFolders)
+        return foldLayout(items, visible, toEntry, grid, sort, folders, expandedFolders, pinnedFirst)
     }
     // a null comparator leaves the list in the order it arrived in (newest first, from the
     // database); descending then has nothing to turn round, which is the order Apple gives too
+    // Concord: the favourites playlist sits above every sort and the A-Z letters, so it always
+    // ends up where the person expects it to be
+    val (pinnedPairs, restPairs) = if (pinnedFirst == null) {
+        emptyList<Pair<T, CollectionEntry>>() to visible
+    } else {
+        visible.partition { pinnedFirst(it.first) }
+    }
     val itemComparator = sort?.comparator
-    val orderedPairs = when {
-        sort == null || sort.sectioned || itemComparator == null -> visible
+    val orderedRest = when {
+        sort == null || sort.sectioned || itemComparator == null -> restPairs
         else -> {
             val byItem = Comparator<Pair<T, CollectionEntry>> { a, b -> itemComparator.compare(a.first, b.first) }
-            val sorted = visible.sortedWith(byItem)
+            val sorted = restPairs.sortedWith(byItem)
             if (sort.descending) sorted.asReversed() else sorted
         }
     }
+    val orderedPairs = pinnedPairs + orderedRest
     val sections = if (sort?.sectioned == true) {
-        indexSections(orderedPairs) { it.second.title }
+        indexSections(orderedRest) { it.second.title }
     } else {
         emptyList()
     }
@@ -234,12 +246,26 @@ private fun <T> layoutOf(
     val firstRowOf = HashMap<String, Int>()
     if (sections.isEmpty()) {
         // no letters: one row an item, or tiles three to a row
+        val flat = if (pinnedPairs.isEmpty()) orderedPairs else pinnedPairs.also {
+            // the pinned block ends with the same breathing room a folder card leaves below itself
+            if (grid) it.chunked(GridColumns).forEachIndexed { i, chunk -> rows += CollectionRow.Tiles("t_pinned_$i", chunk) }
+            else it.forEach { (item, entry) -> rows += CollectionRow.Single(item, entry) }
+            rows += CollectionRow.Gap("pinned_gap", 16.dp)
+        }.let { orderedRest }
         if (grid) {
-            orderedPairs.chunked(GridColumns).forEachIndexed { i, chunk -> rows += CollectionRow.Tiles("t_$i", chunk) }
+            flat.chunked(GridColumns).forEachIndexed { i, chunk -> rows += CollectionRow.Tiles("t_$i", chunk) }
         } else {
-            orderedPairs.forEach { (item, entry) -> rows += CollectionRow.Single(item, entry) }
+            flat.forEach { (item, entry) -> rows += CollectionRow.Single(item, entry) }
         }
     } else {
+        if (pinnedPairs.isNotEmpty()) {
+            if (grid) {
+                pinnedPairs.chunked(GridColumns).forEachIndexed { i, chunk -> rows += CollectionRow.Tiles("t_pinned_$i", chunk) }
+            } else {
+                pinnedPairs.forEach { (item, entry) -> rows += CollectionRow.Single(item, entry) }
+            }
+            rows += CollectionRow.Gap("pinned_gap", 16.dp)
+        }
         sections.forEach { (section, entries) ->
             firstRowOf[section.key] = rows.size
             rows += CollectionRow.Letter(section)
@@ -274,6 +300,7 @@ private fun <T> foldLayout(
     sort: CollectionSorting<T>?,
     folders: List<CollectionFolder<T>>,
     expanded: Set<String>,
+    pinnedFirst: ((T) -> Boolean)? = null,
 ): CollectionLayout<T> {
     val rows = ArrayList<CollectionRow<T>>(visible.size + folders.size * 2)
     val ordered = ArrayList<T>(visible.size)
@@ -290,6 +317,14 @@ private fun <T> foldLayout(
         return if (sort.descending) ascending.asReversed() else ascending
     }
 
+    // Concord: a pinned row (the favourites playlist) sits above the folders, not inside one, so
+    // it stays first whatever the folder structure and the sort do below it
+    val (pinnedVisible, restVisible) = if (pinnedFirst == null) {
+        emptyList<Pair<T, CollectionEntry>>() to visible
+    } else {
+        visible.partition { pinnedFirst(it.first) }
+    }
+
     fun addRows(pairs: List<Pair<T, CollectionEntry>>) {
         if (grid) {
             pairs.chunked(GridColumns).forEachIndexed { i, chunk ->
@@ -301,8 +336,10 @@ private fun <T> foldLayout(
         ordered += pairs.map { it.first }
     }
 
+    addRows(pinnedVisible)
+    if (pinnedVisible.isNotEmpty()) rows += CollectionRow.Gap("pinned_gap", 16.dp)
     folders.forEachIndexed { index, folder ->
-        val pairs = sorted(visible.filter { folderOf[it.second.id] == index })
+        val pairs = sorted(restVisible.filter { folderOf[it.second.id] == index })
         rows += CollectionRow.Folder(
             key = "f_${folder.id}",
             id = folder.id,
@@ -312,7 +349,7 @@ private fun <T> foldLayout(
         )
         ordered += pairs.map { it.first }
     }
-    addRows(sorted(visible.filter { folderOf[it.second.id] == null }))
+    addRows(sorted(restVisible.filter { folderOf[it.second.id] == null }))
 
     return CollectionLayout(
         rows = rows,
@@ -355,6 +392,8 @@ fun <T> LibraryCollectionPage(
     onVisible: ((T) -> Unit)? = null,
     /** an extra control beside the grid/list switch, e.g. show or hide a section */
     headerAction: (@Composable () -> Unit)? = null,
+    /** rows that stay above every sort and every letter (the favourites playlist) */
+    pinnedFirst: ((T) -> Boolean)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current
     val idle = remember { MutableStateFlow<MediaMetadata?>(null) }
@@ -370,7 +409,7 @@ fun <T> LibraryCollectionPage(
     var expandedFolders by remember { mutableStateOf(emptySet<String>()) }
     val layout by produceState<CollectionLayout<T>?>(null, items, query.text, grid, sort, folders, expandedFolders) {
         value = withContext(Dispatchers.Default) {
-            layoutOf(items, toEntry, query.text, grid, secondsOf, sort, folders, expandedFolders)
+            layoutOf(items, toEntry, query.text, grid, secondsOf, sort, folders, expandedFolders, pinnedFirst)
         }
     }
     // the bones stand in until the sort is here, and a list measured with only those in it loses
@@ -498,6 +537,7 @@ fun <T> LibraryCollectionPage(
                 actionsEnd = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         headerAction?.invoke()
+                        if (headerAction != null) androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
                         ViewSwitch(grid = grid, onChange = { grid = it })
                     }
                 },
@@ -536,11 +576,15 @@ fun <T> LibraryCollectionPage(
                     is CollectionRow.Single -> "row"
                     is CollectionRow.Tiles -> "tiles"
                     is CollectionRow.Folder -> "folder"
+                    is CollectionRow.Gap -> "gap"
                 }
             },
         ) { row ->
             when (row) {
                 is CollectionRow.Letter -> GeneratedGroupHeader(row.section.label)
+                is CollectionRow.Gap -> androidx.compose.foundation.layout.Spacer(
+                    androidx.compose.ui.Modifier.height(row.height),
+                )
                 is CollectionRow.Folder -> CollectionFolderCard(
                     folder = row,
                     grid = grid,
@@ -604,7 +648,7 @@ private fun ViewSwitch(grid: Boolean, onChange: (Boolean) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ViewSwitchButton(icon: Int, description: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ViewSwitchButton(icon: Int, description: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -646,10 +690,16 @@ internal fun CollectionTile(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .then(entry.sharedElementKey?.let { Modifier.containerTransformSource(it, cornerRadius = 14.dp) } ?: Modifier)
-                .clip(shape)
-                .background(BoneColor),
+                .then(entry.sharedElementKey?.let { Modifier.containerTransformSource(it, cornerRadius = 14.dp) } ?: Modifier),
         ) {
+            // Concord: the artwork is clipped, the marks are not. Inside the clip a chip at the
+            // circle's corner was cut in half, which is what #6 reported.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(BoneColor),
+            ) {
             var imageFailed by remember(entry.thumbnailUrl) { mutableStateOf(false) }
             if (round && (entry.thumbnailUrl.isNullOrBlank() || imageFailed)) {
                 // an artist with no photo yet: initials instead of an empty circle
@@ -670,6 +720,7 @@ internal fun CollectionTile(
                     onError = { imageFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
             }
             if (entry.collaborative) {
                 CollaborativeMark(
@@ -761,7 +812,8 @@ internal fun ArtistFavouriteMark(
         Icon(
             painter = painterResource(R.drawable.favorite),
             contentDescription = stringResource(R.string.favourite),
-            tint = Color.White,
+            // the same red every list and song row wears for a favourite
+            tint = MaterialTheme.colorScheme.error,
             modifier = Modifier.size(12.dp),
         )
     }

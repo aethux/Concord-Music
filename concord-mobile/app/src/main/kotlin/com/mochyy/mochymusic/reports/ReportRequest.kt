@@ -26,8 +26,10 @@ object ReportRequest {
 }
 
 /**
- * Opens the report sheet when the phone is shaken, while the account setting is on and the app is in
- * front. A shake is a burst, so one fires and the rest are ignored for two seconds.
+ * Opens the report sheet when the phone is shaken three times, while the account setting is on and
+ * the app is in front. One shake is a burst of two strong peaks; three of those have to land within
+ * four seconds, so a knock, a pocket or a bumpy ride does nothing. After it opens, the next three
+ * seconds are ignored.
  */
 @Composable
 fun ShakeToReport(enabled: Boolean) {
@@ -40,6 +42,8 @@ fun ShakeToReport(enabled: Boolean) {
         var lastShakeAt = 0L
         var lastPeakAt = 0L
         var peaks = 0
+        var shakes = 0
+        var firstShakeAt = 0L
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val force = sqrt(
@@ -56,8 +60,18 @@ fun ShakeToReport(enabled: Boolean) {
                     lastPeakAt = now
                     if (peaks >= 2) {
                         peaks = 0
-                        lastShakeAt = now
-                        ReportRequest.request()
+                        // Concord: three separate shakes, not three jolts of one
+                        if (now - firstShakeAt > ShakeRunMs) {
+                            firstShakeAt = now
+                            shakes = 1
+                        } else {
+                            shakes += 1
+                        }
+                        if (shakes >= ShakesNeeded) {
+                            shakes = 0
+                            lastShakeAt = now
+                            ReportRequest.request()
+                        }
                     }
                 } else if (now - lastPeakAt > 500L) {
                     peaks = 0
@@ -81,3 +95,9 @@ fun ShakeToReport(enabled: Boolean) {
         }
     }
 }
+
+/** Shakes in a row before the report sheet opens. */
+private const val ShakesNeeded = 3
+
+/** How long "in a row" lasts: three shakes inside this window, or the count starts again. */
+private const val ShakeRunMs = 4_000L

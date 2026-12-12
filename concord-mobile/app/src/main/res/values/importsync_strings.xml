@@ -19,6 +19,7 @@
     <string name="import_sync_apple_read_failed">Apple Music read failed: %1$s</string>
     <!-- Concord: what the player's "see video" action says when it uses an Apple song's YouTube copy -->
     <string name="apple_video_none">No YouTube video matched for this song</string>
+    <string name="apple_video_none_chosen">This song is set to no video</string>
     <string name="apple_video_failed">Could not fetch that video</string>
     <string name="apple_video_unreachable">Could not reach YouTube</string>
     <string name="apple_video_playing">Playing the video</string>

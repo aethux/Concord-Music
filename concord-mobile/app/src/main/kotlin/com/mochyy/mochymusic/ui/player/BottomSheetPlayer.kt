@@ -194,6 +194,9 @@ private val PlayerCloseStrip = 64.dp
 // the sheet's content is fully faded out up to here, see BottomSheet
 private const val StyleHiddenBelow = 0.25f
 
+/** How long a "no video" toast stays: time to read it and reach Pick. */
+private const val ToastLifetimeMs = 8_000L
+
 /** The old gap from the seek bar down to the buttons (24dp plus the bar's lift). */
 internal val TransportGapAboveRow = 24.dp + SeekBarLift
 
@@ -1025,6 +1028,22 @@ private fun PlayerSheet(
                         // ask before turning the overlay on, so a song with no video says so instead
                         // of leaving an empty cover and no explanation
                         appleVideoScope.launch {
+                            // Concord: a song set to "No video" by hand is a setting, not a failed
+                            // search. Searching YouTube over it finds a video the lookup then
+                            // refuses, and the person reads "no match" for their own choice.
+                            val chosenNone = runCatching {
+                                com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.noVideo
+                            }.getOrNull() == true
+                            if (chosenNone) {
+                                TopToaster.show(
+                                    text = appleVideoContext.getString(R.string.apple_video_none_chosen),
+                                    iconRes = R.drawable.slow_motion_video,
+                                    actionLabel = appleVideoContext.getString(R.string.video_pick_action),
+                                    onAction = { quickVideoPick = true },
+                                    durationMs = ToastLifetimeMs,
+                                )
+                                return@launch
+                            }
                             // a video picked by hand is the answer: never ask YouTube over it
                             val picked = runCatching {
                                 com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.videoId
@@ -1038,7 +1057,7 @@ private fun PlayerSheet(
                                     iconRes = R.drawable.slow_motion_video,
                                     actionLabel = appleVideoContext.getString(R.string.video_pick_action),
                                     onAction = { quickVideoPick = true },
-                                    durationMs = 5 * 60_000L,
+                                    durationMs = ToastLifetimeMs,
                                 )
                             } else {
                                 seeVideo = true
@@ -1155,21 +1174,24 @@ private fun PlayerSheet(
                                 "VideoMatch",
                                 "overlay settled with no video for ${trackInfo.mediaId} (pick=${runCatching { com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.videoId }.getOrNull()})",
                             )
-                            // a video the person chose is a different sentence from "none exists":
-                            // one means YouTube would not give us that video, the other means there
-                            // is nothing to choose
-                            val picked = runCatching {
-                                com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.videoId
+                            // a video the person chose is a different sentence from "none exists",
+                            // and "I set no video" is a third: none of them is an error they caused
+                            val edit = runCatching {
+                                com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)
                             }.getOrNull()
                             seeVideo = false
                             TopToaster.show(
                                 text = appleVideoContext.getString(
-                                    if (picked != null) R.string.apple_video_unreachable else R.string.apple_video_none,
+                                    when {
+                                        edit?.noVideo == true -> R.string.apple_video_none_chosen
+                                        edit?.videoId != null -> R.string.apple_video_unreachable
+                                        else -> R.string.apple_video_none
+                                    },
                                 ),
                                 iconRes = R.drawable.slow_motion_video,
                                 actionLabel = appleVideoContext.getString(R.string.video_pick_action),
                                 onAction = { quickVideoPick = true },
-                                durationMs = 5 * 60_000L,
+                                durationMs = ToastLifetimeMs,
                             )
                         }
                     },

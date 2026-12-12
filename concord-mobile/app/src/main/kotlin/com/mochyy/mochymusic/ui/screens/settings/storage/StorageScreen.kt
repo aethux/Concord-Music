@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.screens.library.showLibraryDoctor
 import com.mochyy.mochymusic.constants.MaxSongCacheSizeKey
 import com.mochyy.mochymusic.playback.ExportStep
 import com.mochyy.mochymusic.playback.MoveStep
@@ -100,6 +101,16 @@ fun StorageScreen(navController: NavController, viewModel: StorageViewModel = hi
 
         Spacer(Modifier.height(26.dp))
         TransferSection()
+
+        Spacer(Modifier.height(26.dp))
+        SectionText(stringResource(R.string.library_doctor_title))
+        Spacer(Modifier.height(14.dp))
+        val menuState = com.mochyy.mochymusic.ui.component.LocalMenuState.current
+        StorageActionButton(
+            label = stringResource(R.string.library_doctor_run),
+            detail = stringResource(R.string.library_doctor_run_detail),
+            onClick = { menuState.showLibraryDoctor() },
+        )
     }
 }
 

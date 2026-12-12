@@ -1652,6 +1652,29 @@ interface DatabaseDao {
     @Query("DELETE FROM album_artist_map WHERE artistId = :artistId")
     fun deleteAlbumArtistLinks(artistId: String)
 
+    // Concord: the library doctor's explicit actions. Each removes one row and the links that point
+    // at it, so nothing dangles in a map table.
+    @Query("DELETE FROM album_artist_map WHERE albumId = :albumId")
+    fun deleteAlbumArtistLinksForAlbum(albumId: String)
+
+    @Query("DELETE FROM album WHERE id = :albumId")
+    fun deleteAlbumRow(albumId: String)
+
+    @Query("DELETE FROM song_artist_map WHERE songId = :songId")
+    fun deleteSongArtistLinksForSong(songId: String)
+
+    @Query("DELETE FROM song_album_map WHERE songId = :songId")
+    fun deleteSongAlbumLinks(songId: String)
+
+    @Query("DELETE FROM playlist_song_map WHERE songId = :songId")
+    fun deleteSongPlaylistLinks(songId: String)
+
+    @Query("DELETE FROM song WHERE id = :songId")
+    fun deleteSongRow(songId: String)
+
+    @Query("UPDATE song SET inLibrary = NULL, liked = 0, likedDate = NULL WHERE id IN (:ids)")
+    fun clearInLibrary(ids: List<String>)
+
     /**
      * Concord: a song's place in Apple's own order. `IS NOT` so a null (never placed) row is written
      * too, and a row already carrying this number is left alone.

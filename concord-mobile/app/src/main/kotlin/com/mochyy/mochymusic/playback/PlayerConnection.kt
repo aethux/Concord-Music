@@ -281,8 +281,15 @@ class PlayerConnection(
                 isUiVisible.first { it }
                 try {
                     val p = attachedPlayer
-                    // a video carrying the sound has its own length: show that, not the song's
-                    val clip = if (service.videoAudio.value) service.videoTimeline.value else null
+                    // a video carrying the sound has its own length: show that, not the song's —
+                    // but only when that clock belongs to the song playing now
+                    val clip = if (service.videoAudio.value &&
+                        service.videoTimelineMediaId == p?.currentMediaItem?.mediaId
+                    ) {
+                        service.videoTimeline.value
+                    } else {
+                        null
+                    }
                     if (clip != null) {
                         trySend(
                             com.mochyy.mochymusic.ui.player.models.ProgressState(
@@ -653,7 +660,10 @@ class PlayerConnection(
     fun seekTo(position: Long) {
         try {
             // while the video carries the sound the bar runs on its clock, so the seek goes there
-            val videoSeek = service.videoSeek.takeIf { service.videoAudio.value }
+            // (only for the song that clock belongs to: after a skip it is the one that just left)
+            val videoSeek = service.videoSeek.takeIf {
+                service.videoAudio.value && service.videoTimelineMediaId == player.currentMediaItem?.mediaId
+            }
             if (videoSeek != null) {
                 videoSeek(position)
                 return

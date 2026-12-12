@@ -271,6 +271,25 @@ class AppleClient(
     }
 
     /**
+     * The catalogue row for an ISRC, or null.
+     *
+     * An ISRC names a recording rather than a release, so it is the one key that survives Apple
+     * re-issuing a single under a new catalogue id. Used when a row's own id stops streaming
+     * (see AppleRecordingRepair).
+     */
+    suspend fun songByIsrc(isrc: String?): CatalogSong? {
+        if (isrc.isNullOrBlank()) return null
+        val storefront = storefront()
+        val query = java.net.URLEncoder.encode(isrc, "UTF-8")
+        val page = page(
+            "/v1/catalog/$storefront/songs?filter%5Bisrc%5D=$query" +
+                "&fields%5Bsongs%5D=albumName,artistName,artwork,contentRating,durationInMillis," +
+                "isrc,name,playParams",
+        ) ?: return null
+        return AppleLibrary.catalogSongs(page).firstOrNull()
+    }
+
+    /**
      * Concord: Apple's search page in one call — every kind of result at once, which is what Cider
      * asks for and what Apple's own app draws. Not read through the page cache: two terms never
      * share a URL, and a remembered answer would draw a catalogue that has moved on.

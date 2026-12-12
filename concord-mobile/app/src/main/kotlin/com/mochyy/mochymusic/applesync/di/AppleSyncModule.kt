@@ -3,6 +3,7 @@ package com.mochyy.mochymusic.applesync.di
 
 import android.content.Context
 import com.mochyy.mochymusic.applesync.ApplePageCache
+import com.mochyy.mochymusic.applesync.ApplePlaybackPins
 import com.mochyy.mochymusic.applesync.AppleRematchStore
 import com.mochyy.mochymusic.applesync.AppleTokens
 import com.mochyy.mochymusic.applesync.RoomApplePageStore
@@ -59,5 +60,21 @@ object AppleSyncModule {
             override suspend fun rematchedSongIds(source: String) = dao.rematchedSongIds(source)
             override suspend fun saveRematch(row: AppleRematchEntity) = dao.saveRematch(row)
             override suspend fun clearRematch(songId: String) = dao.clearRematch(songId)
+        }
+
+    /**
+     * Playback's narrow read of the sidecar: the pinned recording for a row, and the ids the repair
+     * needs before asking Apple. Same reason as the store above — the player never holds the DAO.
+     */
+    @Provides
+    @Singleton
+    fun provideApplePlaybackPins(dao: AppleSyncDao): ApplePlaybackPins =
+        object : ApplePlaybackPins {
+            override suspend fun pin(songId: String) = dao.rematch(songId)
+            override suspend fun savePin(row: AppleRematchEntity) = dao.saveRematch(row)
+            override suspend fun known(songId: String) = ApplePlaybackPins.Known(
+                isrc = dao.track(songId)?.isrc?.takeIf { it.isNotBlank() },
+                youtubeId = dao.track(songId)?.youtubeId?.takeIf { it.isNotBlank() },
+            )
         }
 }

@@ -655,4 +655,8 @@
     <string name="staging_created">Added to %1$s · move them into %2$s in Apple Music</string>
     <string name="staging_open_apple">Open in Apple Music</string>
     <string name="staging_show_hide">Show or hide staging playlists</string>
+    <!-- playlist playback: Apple refused the recording and no other copy of it exists -->
+    <string name="stream_match_not_found_switching">Match not found - switching source</string>
+    <!-- song menu: a video was picked for a song that is not the one playing -->
+    <string name="concord_video_saved">Video saved for this song</string>
 </resources>

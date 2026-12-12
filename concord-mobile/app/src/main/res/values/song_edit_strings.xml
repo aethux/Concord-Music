@@ -69,6 +69,8 @@
     <string name="video_pick_none_desc">This song just shows its cover</string>
     <string name="video_pick_nothing">Nothing found. Try other words.</string>
     <string name="video_pick_next">Next</string>
+    <!-- the "no video matched" toast's button, which opens the picker -->
+    <string name="video_pick_action">Pick</string>
     <string name="video_wrong">Wrong video?</string>
     <string name="video_find">Find video</string>
 </resources>

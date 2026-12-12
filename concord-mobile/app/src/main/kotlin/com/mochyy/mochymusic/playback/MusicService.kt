@@ -357,6 +357,13 @@ class MusicService :
     @Inject
     lateinit var appleTokens: com.mochyy.mochymusic.applesync.AppleTokens
 
+    /**
+     * The sidecar's pinned recording and matched YouTube counterpart, for a row Apple will not
+     * stream (see [repairAppleRecording]).
+     */
+    @Inject
+    lateinit var applePins: com.mochyy.mochymusic.applesync.ApplePlaybackPins
+
     @Inject
     lateinit var widgetManager: MochyWidgetManager
 
@@ -495,6 +502,27 @@ class MusicService :
     /** The video's own clock and length while it carries the sound; null when the song does. */
     val videoTimeline = MutableStateFlow<Pair<Long, Long>?>(null)
 
+    /**
+     * Concord: which song [videoTimeline] belongs to. It used to be one unlabelled pair, so after a
+     * skip the bar kept the old song's length, and the position the video was at could be applied to
+     * the new song — a song that started halfway through for no reason.
+     */
+    @Volatile
+    var videoTimelineMediaId: String? = null
+        private set
+
+    /**
+     * The media id of the item playing now, kept here because the video callbacks run on a handler
+     * thread: reading it off the player there throws.
+     */
+    @Volatile
+    private var currentItemMediaId: String? = null
+
+    fun videoTimelineFor(mediaId: String, position: Long, duration: Long) {
+        videoTimelineMediaId = mediaId
+        videoTimeline.value = position to duration
+    }
+
     /** Where a seek on that bar goes: the video, because it is the stream being heard. */
     @Volatile var videoSeek: ((Long) -> Unit)? = null
 
@@ -502,7 +530,20 @@ class MusicService :
         if (videoAudio.value != on) {
             videoAudio.value = on
             player.volume = targetVolume()
-            if (!on) videoTimeline.value = null
+            if (!on) {
+                // Concord: the video was the clock, so the song has to be moved to where the picture
+                // was before the bar goes back to it — but only while that picture is still the song
+                // being played. After a skip the timeline belongs to the song that just left, and
+                // seeking to it started the new song halfway through for no reason.
+                val sameSong = videoTimelineMediaId != null && videoTimelineMediaId == currentItemMediaId
+                if (sameSong) {
+                    videoTimeline.value?.let { (position, _) ->
+                        runCatching { player.seekTo(position.coerceAtLeast(0L)) }
+                    }
+                }
+                videoTimeline.value = null
+                videoTimelineMediaId = null
+            }
         }
         videoAudioFacts.value = facts.takeIf { on }
     }
@@ -904,43 +945,65 @@ class MusicService :
         }
     }
 
+    /**
+     * Concord: Android kills a service that was started with startForegroundService() but has not
+     * called startForeground() within five seconds. This call used to come after every piece of
+     * start-up work, and on a cold, paging process that was longer than five seconds — the widget
+     * redraw on 11 Dec ended as "Context.startForegroundService() did not then call
+     * Service.startForeground()". It is the first thing onCreate does now.
+     */
+    private var foregroundReady = false
+
+    /** The placeholder notification a foreground service must post before it does anything else. */
+    private fun startForegroundNotification(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.music_player),
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.music_player))
+            .setContentText("")
+            .setSmallIcon(R.drawable.mochy_notification)
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .build()
+        startForeground(NOTIFICATION_ID, notification)
+        true
+    } catch (e: Exception) {
+        // Android refused the notification, which happens when the service was started from the
+        // background. The old code only logged this, and the process was killed five seconds later
+        // — that is what the "crash at creating a staging playlist" report actually was. Stopping
+        // here keeps the app alive; nothing is playing yet, so there is nothing to lose.
+        Timber.tag(TAG).e(e, "Could not start as a foreground service; stopping")
+        reportException(e)
+        false
+    }
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        foregroundReady = startForegroundNotification()
+        if (!foregroundReady) {
+            // no player, no listeners, no timers yet: onDestroy's guard takes the short way out
+            stopSelf()
+            return
+        }
         restoreStreamUrls()
         restoreModuleStreams()
 
         playerInitialized.value = false
-
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val nm = getSystemService(NotificationManager::class.java)
-                nm?.createNotificationChannel(
-                    NotificationChannel(
-                        CHANNEL_ID,
-                        getString(R.string.music_player),
-                        NotificationManager.IMPORTANCE_LOW
-                    )
-                )
-            }
-            val pending = PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle(getString(R.string.music_player))
-                .setContentText("")
-                .setSmallIcon(R.drawable.mochy_notification)
-                .setContentIntent(pending)
-                .setOngoing(true)
-                .build()
-            startForeground(NOTIFICATION_ID, notification)
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to create foreground notification")
-            reportException(e)
-        }
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(
@@ -3271,6 +3334,13 @@ class MusicService :
         reason: Int,
     ) {
         clearStreamFailure()
+        currentItemMediaId = mediaItem?.mediaId
+        // Concord: the new song's bar starts on the song's own clock until its own video says
+        // otherwise. Keeping the old pair made a skip leave the previous length on screen.
+        if (mediaItem?.mediaId != videoTimelineMediaId) {
+            videoTimeline.value = null
+            videoTimelineMediaId = null
+        }
         if (!promotingCrossmix) crossmixDirector.onItemChanged()
 
         if (!promotingCrossmix && !isCrossfading) {
@@ -4346,9 +4416,20 @@ class MusicService :
             if (com.mochyy.mochymusic.utils.OfflineMode.isOn) throw com.music.innertube.OfflineModeException()
 
             Timber.tag("MusicService").i("FETCHING STREAM: $mediaId | quality=$audioQuality")
+            // Concord: an Apple row that reached YouTube must not be asked for by its Apple id —
+            // YouTube answers "no playable clients" for `AM_…`, and the song sat on "Loading…"
+            // with no message. The sidecar's matched counterpart is the id YouTube actually has.
+            val youTubeCounterpart = if (mediaId.startsWith("AM_")) {
+                runCatching { runBlocking(Dispatchers.IO) { applePins.known(mediaId).youtubeId } }.getOrNull()
+            } else {
+                null
+            }
+            if (youTubeCounterpart != null) {
+                Timber.tag("MusicService").i("$mediaId has no provider stream; asking YouTube for its counterpart $youTubeCounterpart")
+            }
             val playbackData = runBlocking(Dispatchers.IO) {
                 YTPlayerUtils.playerResponseForPlayback(
-                    mediaId,
+                    youTubeCounterpart ?: mediaId,
                     audioQuality = audioQuality,
                     connectivityManager = connectivityManager,
                     preferStudio = studioForVideos,
@@ -4801,6 +4882,14 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        // Concord: onCreate stopped early because Android refused the foreground notification, so
+        // the player and everything beside it were never built. Touching them here threw inside
+        // onDestroy, which turned a recoverable refusal back into a crash.
+        if (!foregroundReady) {
+            isRunning = false
+            runCatching { super.onDestroy() }
+            return
+        }
         isRunning = false
         runCatching { widgetManager.rememberStopped() }
 
@@ -4854,6 +4943,9 @@ class MusicService :
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = mediaSession
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // the service stopped before the player existed: the foreground notification was refused,
+        // so there is nothing here to perform an action on
+        if (!foregroundReady) return START_NOT_STICKY
         when (intent?.action) {
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
                 // the app's own button goes through the transport, which rewinds a finished queue before
@@ -5669,9 +5761,25 @@ class MusicService :
         val first = sourceModules.order.value.firstOrNull { it !in skip && sourceModules.isUsable(it) }
         if (first == com.mochyy.mochymusic.modules.SourceModules.YouTubeId) return youTubeRoute(mediaId)
         val track = trackQueryOf(mediaId)
-        val route = sourceModules.route(track, skip) { id, passed ->
-            if (!decoderNotices.containsKey(mediaId)) noteMissingDecoder(mediaId, passed.codec?.uppercase(), passed.sampleRateHz, from = id)
-        }
+        // Concord: Apple can answer "unavailable" for a recording whose id its library still lists.
+        // The repair looks up another entry for the same single and walks the order again; it runs
+        // once per song, because it leaves a pin that trackQueryOf() reads from then on.
+        var appleUnavailable = false
+        var route = sourceModules.route(
+            track,
+            skip,
+            onUndecodable = { id, passed ->
+                if (!decoderNotices.containsKey(mediaId)) noteMissingDecoder(mediaId, passed.codec?.uppercase(), passed.sampleRateHz, from = id)
+            },
+            onAnswer = { id, answer ->
+                if (id == com.mochyy.mochymusic.module.applemusic.AppleMusicModule.Id &&
+                    answer is com.mochyy.mochymusic.module.ResolveResult.Unavailable
+                ) {
+                    appleUnavailable = true
+                }
+            },
+        )
+        if (appleUnavailable) route = repairAppleRecording(mediaId, route)
         return when (route) {
             is com.mochyy.mochymusic.modules.SourceModules.Route.Module -> moduleStream(mediaId, route.module, route.stream)
             com.mochyy.mochymusic.modules.SourceModules.Route.YouTube -> youTubeRoute(mediaId)
@@ -5687,6 +5795,64 @@ class MusicService :
                 }
             }
         }
+    }
+
+    /**
+     * Concord: Apple refused the audio for this recording — "This song is currently unavailable" —
+     * while its library still lists the id we asked about, so the id is not stale. Apple often has a
+     * second catalogue entry for the same single that does stream, so one is looked up and pinned;
+     * the order is then walked again and the pin makes every later play resolve straight to it.
+     *
+     * Runs once per song: a pin is written, so a second attempt would find it and stop. When nothing
+     * playable is found, the caller's order carries on (the next provider, then YouTube) and the
+     * person is told why the source is changing.
+     */
+    private suspend fun repairAppleRecording(
+        mediaId: String,
+        route: com.mochyy.mochymusic.modules.SourceModules.Route,
+    ): com.mochyy.mochymusic.modules.SourceModules.Route {
+        val appleId = mediaId.removePrefix("AM_").takeIf { it.all(Char::isDigit) } ?: return route
+        // a recording the person picked, or one an earlier repair pinned, is final
+        val pinned = runCatching { applePins.pin(mediaId) }.getOrNull()
+        if (pinned?.source == com.mochyy.mochymusic.applesync.db.AppleRematchEntity.SOURCE_APPLE) return route
+        val row = database.song(mediaId).first() ?: return route
+        val pair = appleTokens.read() ?: return route
+        val known = runCatching { applePins.known(mediaId) }
+            .getOrDefault(com.mochyy.mochymusic.applesync.ApplePlaybackPins.Known())
+        val found = runCatching {
+            com.mochyy.mochymusic.applesync.AppleRecordingRepair.findPlayableCopy(
+                client = com.mochyy.mochymusic.applesync.AppleClient(pair),
+                title = row.song.title,
+                artists = row.artists.map { it.name },
+                durationSec = row.song.duration,
+                isrc = known.isrc,
+                excludeId = appleId,
+            )
+        }.getOrNull()
+        if (found == null) {
+            Timber.tag("StreamFetch").i("$mediaId: Apple has no other copy of \"${row.song.title}\"")
+            showBanner(getString(R.string.stream_match_not_found_switching))
+            return route
+        }
+        runCatching {
+            applePins.savePin(
+                com.mochyy.mochymusic.applesync.db.AppleRematchEntity(
+                    songId = mediaId,
+                    source = com.mochyy.mochymusic.applesync.db.AppleRematchEntity.SOURCE_APPLE,
+                    remoteId = found.id,
+                    title = found.title,
+                    artist = found.artist,
+                    album = found.album,
+                    durationMs = found.durationMs,
+                    isrc = found.isrc,
+                    state = com.mochyy.mochymusic.applesync.db.AppleRematchEntity.STATE_AUTO,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+        Timber.tag("StreamFetch").i("$mediaId: Apple refused $appleId, pinned ${found.id} for the same recording")
+        val repaired = trackQueryOf(mediaId) ?: return route
+        return sourceModules.route(repaired, skip = emptySet())
     }
 
     /** null hands the song to YouTube, which is all YouTube needs */
@@ -5733,13 +5899,21 @@ class MusicService :
         // an Apple row knows the recording's own id, so the module can skip its search: a title it
         // cannot read (another script, a bracketed suffix) is otherwise "Not on Apple Music"
         val appleId = mediaId.removePrefix("AM_").takeIf { it.all(Char::isDigit) }
+        // Concord: a pinned recording wins over the id in the row. That is how a row whose own
+        // catalogue entry stopped streaming plays Apple's other entry for the same single; the pin
+        // is written once, by repairAppleRecording, and never touches the song's own id.
+        val pinnedAppleId = runCatching { applePins.pin(mediaId) }.getOrNull()
+            ?.takeIf { it.source == com.mochyy.mochymusic.applesync.db.AppleRematchEntity.SOURCE_APPLE }
+            ?.remoteId
+            ?.takeIf { it.isNotBlank() }
+        val remoteId = pinnedAppleId ?: appleId
         database.song(mediaId).first()?.let {
             return com.mochyy.mochymusic.module.TrackQuery(
                 title = it.song.title,
                 artists = it.artists.map { a -> a.name },
                 album = it.song.albumName ?: it.album?.title,
                 durationMs = it.song.duration.takeIf { d -> d > 0 }?.times(1000L),
-                remoteId = appleId,
+                remoteId = remoteId,
             )
         }
         // only the youtube path saves a new song, so without this every module was passed over for it
@@ -5749,7 +5923,7 @@ class MusicService :
             artists = queued.artists.map { it.name },
             album = queued.album?.title,
             durationMs = queued.duration.takeIf { it > 0 }?.times(1000L),
-            remoteId = appleId,
+            remoteId = remoteId,
         )
     }
 

@@ -38,6 +38,13 @@ data class AppleRematchEntity(
         /** A person chose this; nothing automatic may replace it. */
         const val STATE_MANUAL = "MANUAL"
 
+        /**
+         * Concord: pinned by playback itself when Apple refused the row's own recording and another
+         * catalogue entry of the same single streams. It may be replaced by a later repair, and a
+         * manual pick always wins over it.
+         */
+        const val STATE_AUTO = "AUTO"
+
         // Provider ids, spelled the way the provider order spells them. A test holds them to it.
         const val SOURCE_APPLE = "applemusic"
         const val SOURCE_MONOCHROME = "monochrome"

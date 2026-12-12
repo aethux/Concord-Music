@@ -125,7 +125,9 @@ class SourceModules @Inject constructor(
         track: TrackQuery?,
         skip: Set<String>,
         onUndecodable: (id: String, stream: SourceStream) -> Unit = { _, _ -> },
-    ): Route = walk(_order.value, track, skip, ::isUsable, ::playbackPicks) { id, stream ->
+        /** every provider's answer as it is taken, for callers that act on one of them */
+        onAnswer: (id: String, result: ResolveResult) -> Unit = { _, _ -> },
+    ): Route = walk(_order.value, track, skip, ::isUsable, ::playbackPicks, onAnswer) { id, stream ->
         // a stream this phone has no decoder for would play in silence: the next provider has it
         DeviceDecoders.canPlay(stream).also { playable ->
             if (!playable) {
@@ -137,7 +139,7 @@ class SourceModules @Inject constructor(
 
     /** the download order's walk: the first provider that gives one whole file this phone can play, else youtube */
     suspend fun downloadRoute(track: TrackQuery?, skip: Set<String>): Route =
-        walk(_downloadOrder.value, track, skip, ::isUsableForDownload, { id, _ -> picks(id) }) { id, stream ->
+        walk(_downloadOrder.value, track, skip, ::isUsableForDownload, { id, _ -> picks(id) }, { _, _ -> }) { id, stream ->
             // a download is saved as one file, so a stream in pieces or one only a cdm can open can't be kept
             (stream.format == StreamFormat.Progressive && stream.drm == null && DeviceDecoders.canPlay(stream)).also { savable ->
                 if (!savable) android.util.Log.i(Tag, "$id: ${track?.title}: can't download a ${stream.format} ${stream.codec} stream, passing over")
@@ -150,6 +152,7 @@ class SourceModules @Inject constructor(
         skip: Set<String>,
         usable: (String) -> Boolean,
         picksFor: (id: String, module: SourceModule) -> Map<String, String>,
+        onAnswer: (id: String, result: ResolveResult) -> Unit,
         accept: (id: String, stream: SourceStream) -> Boolean,
     ): Route = withContext(Dispatchers.IO) {
         // the providers worth asking, in order, up to youtube, which needs no asking
@@ -181,11 +184,18 @@ class SourceModules @Inject constructor(
                 when (result) {
                     is ResolveResult.Found -> {
                         if (!accept(id, result.stream)) continue
+                        runCatching { onAnswer(id, result) }
                         android.util.Log.i(Tag, "$id: ${track?.title} -> ${result.stream.matched.title} (${result.stream.qualityLabel})")
                         return@withContext Route.Module(module, result.stream)
                     }
-                    is ResolveResult.NotFound -> android.util.Log.i(Tag, "$id: ${track?.title}: ${result.reason}")
-                    is ResolveResult.Unavailable -> android.util.Log.i(Tag, "$id unavailable for ${track?.title}: ${result.reason}")
+                    is ResolveResult.NotFound -> {
+                        runCatching { onAnswer(id, result) }
+                        android.util.Log.i(Tag, "$id: ${track?.title}: ${result.reason}")
+                    }
+                    is ResolveResult.Unavailable -> {
+                        runCatching { onAnswer(id, result) }
+                        android.util.Log.i(Tag, "$id unavailable for ${track?.title}: ${result.reason}")
+                    }
                     null -> Unit
                 }
             }

@@ -144,8 +144,14 @@ fun DriveYouTubeVideo(
                 // the video is the stream: it plays at its own pace instead of chasing the muted
                 // song, and the bar reads its clock so length and position are the ones heard
                 session.sync(null, player.playbackParameters.speed, running, nudge = false)
+                // the callback runs on the video's own handler thread, where touching the player
+                // throws ("Player is accessed on the wrong thread"), so the song it belongs to is
+                // read here, on the main thread, once per tick
+                val timelineSong = player.currentMediaItem?.mediaId
                 session.timeline { position, duration ->
-                    playerConnection.service.videoTimeline.value = position to duration
+                    if (timelineSong != null) {
+                        playerConnection.service.videoTimelineFor(timelineSong, position, duration)
+                    }
                 }
             } else {
                 session.sync(target(player.currentPosition), player.playbackParameters.speed, running)

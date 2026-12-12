@@ -76,7 +76,7 @@ suspend fun ownMusicVideo(mediaId: String): OfficialMusicVideo? =
     YTPlayerUtils.resolveVideoStreams(mediaId).getOrNull()?.let { OfficialMusicVideo(mediaId, it) }
 
 // just the official video's id, for when its captions are wanted and not its picture; misses are kept too, so a song is searched once
-suspend fun findOfficialMusicVideoId(title: String, artist: String): String? {
+suspend fun findOfficialMusicVideoId(title: String, artist: String, durationSec: Int = 0): String? {
     if (title.isBlank() || artist.isBlank()) return null
     val key = "$title|$artist"
     if (OfficialVideoIdCache.contains(key)) return OfficialVideoIdCache.get(key)
@@ -84,18 +84,21 @@ suspend fun findOfficialMusicVideoId(title: String, artist: String): String? {
     val results = YouTube.search(query = "$title $artist", filter = YouTube.SearchFilter.FILTER_VIDEO)
         .getOrElse { return null }.items
 
-    val normalizedTitle = normalizeCanvasSongTitle(title)
-    val normalizedArtist = normalizeCanvasArtistName(artist)
-
-    val match = results
-        .filterIsInstance<SongItem>()
-        .filter { it.musicVideoType == MUSIC_VIDEO_TYPE_OMV }
-        .firstOrNull { candidate ->
-            val candidateTitle = normalizeCanvasSongTitle(candidate.title)
-            val candidateArtist = normalizeCanvasArtistName(candidate.artists.joinToString { it.name })
-            (candidateTitle.contains(normalizedTitle, ignoreCase = true) || normalizedTitle.contains(candidateTitle, ignoreCase = true)) &&
-                (candidateArtist.contains(normalizedArtist, ignoreCase = true) || normalizedArtist.contains(candidateArtist, ignoreCase = true))
-        }
+    // Concord: chosen by score, not by YouTube's order — title, artist, Apple's official marker and
+    // length, with live/cover/lyric uploads penalised so they only win when nothing else exists.
+    val match = VideoMatch.best(
+        results = results.filterIsInstance<SongItem>(),
+        title = title,
+        artist = artist,
+        durationSec = durationSec,
+    )
+    // visible on the device: "no video matched" for every song is a lookup problem, not a scoring
+    // one, and this says which it was without a rebuild
+    android.util.Log.i(
+        "VideoMatch",
+        "\"$title\" / \"$artist\": ${results.size} results, picked ${match?.id ?: "none"}" +
+            (match?.let { " (score ${VideoMatch.score(it, title, artist, durationSec)})" } ?: ""),
+    )
     OfficialVideoIdCache.put(key, match?.id)
     return match?.id
 }
@@ -147,22 +150,37 @@ fun rememberSongVideoLookup(
     var found by remember(mediaId, pick) {
         mutableStateOf(if (enabled && mediaId == firstId) cachedVideo(mediaId, isVideoSong) else null)
     }
-    var searching by remember(mediaId, pick) { mutableStateOf(enabled && found == null) }
+    // Concord: whether the lookup for this song and pick has finished. `searching` is derived from
+    // it rather than stored, because turning the video on used to leave it false for one frame —
+    // the cover read that as "settled with no video", switched the video off, and cancelled the
+    // lookup before it ever ran.
+    var searched by remember(mediaId, pick) { mutableStateOf(false) }
+    val searching = enabled && found == null && !searched
     LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick) {
+        // Concord: temporary diagnostics for N4, remove with the ones in lookUpVideo
+        android.util.Log.i(
+            "VideoMatch",
+            "lookup effect $mediaId pick=$pick enabled=$enabled isVideoSong=$isVideoSong found=${found != null} searched=$searched",
+        )
         if (!enabled || mediaId.isBlank()) {
+            android.util.Log.i(
+                "VideoMatch",
+                "lookup effect $mediaId -> skipped (enabled=$enabled blank=${mediaId.isBlank()})",
+            )
             found = null
-            searching = false
+            searched = false
             return@LaunchedEffect
         }
         if (found != null) {
-            searching = false
+            android.util.Log.i("VideoMatch", "lookup effect $mediaId -> already has a video")
+            searched = true
             return@LaunchedEffect
         }
-        searching = true
         // skipping through songs shouldn't look up, and then start a decoder for, every song passed on the way
         delay(LookupSettleMs)
+        android.util.Log.i("VideoMatch", "lookup effect $mediaId -> looking up after settle")
         found = lookUpVideo(mediaId, title, artist, isVideoSong)
-        searching = false
+        searched = true
     }
     val video = found
     val positionAt = if (video != null) rememberVideoTimeline(mediaId, video.videoId) else null
@@ -199,17 +217,50 @@ private val lookupLock = Mutex()
 internal suspend fun lookUpVideo(mediaId: String, title: String, artist: String, isVideoSong: Boolean): OfficialMusicVideo? =
     lookupLock.withLock {
         val edit = SongEdits.of(mediaId)
-        if (edit?.noVideo == true) return@withLock null
+        // Concord: temporary diagnostics for N4 (a hand-picked video never reaches the resolver).
+        // Remove once the cause is known and fixed.
+        if (edit?.noVideo == true) {
+            android.util.Log.i(
+                "VideoMatch",
+                "lookUpVideo $mediaId -> early return: noVideo is set (pick=${edit.videoId})",
+            )
+            return@withLock null
+        }
         val key = videoCacheKey(mediaId, isVideoSong)
-        if (YouTubeVideoUrlCache.contains(key)) return@withLock YouTubeVideoUrlCache.get(key)
+        if (YouTubeVideoUrlCache.contains(key)) {
+            val cached = YouTubeVideoUrlCache.get(key)
+            android.util.Log.i(
+                "VideoMatch",
+                "lookUpVideo $mediaId -> cache key=$key = ${cached?.videoId ?: "null (cached miss)"}",
+            )
+            return@withLock cached
+        }
         val picked = edit?.videoId
-        if (picked == null && !isVideoSong && (title.isBlank() || artist.isBlank())) return@withLock null
+        if (picked == null && !isVideoSong && (title.isBlank() || artist.isBlank())) {
+            android.util.Log.i(
+                "VideoMatch",
+                "lookUpVideo $mediaId -> early return: blank metadata (title=\"$title\" artist=\"$artist\" isVideoSong=$isVideoSong)",
+            )
+            return@withLock null
+        }
+        val branch = if (picked != null) "pick=$picked" else if (isVideoSong) "self" else "search"
+        android.util.Log.i("VideoMatch", "lookUpVideo $mediaId -> branch $branch")
         val resolved = when {
             picked != null -> ownMusicVideo(picked)
             isVideoSong -> ownMusicVideo(mediaId)
             else -> findOfficialMusicVideo(title, artist)
         }
-        YouTubeVideoUrlCache.put(key, resolved)
+        android.util.Log.i(
+            "VideoMatch",
+            "lookUpVideo $mediaId -> resolved ${resolved?.videoId ?: "null"} (branch $branch, cache key=$key)",
+        )
+        // Concord: a miss is remembered, so a song with no video isn't searched again on every
+        // recomposition. A hand-picked video is the exception — it exists, so a transient stream
+        // failure must not become a permanent "no video" for the rest of the session. That is what
+        // made a picked video never reach the resolver at all.
+        if (resolved != null || picked == null) {
+            YouTubeVideoUrlCache.put(key, resolved)
+        }
         resolved
     }
 

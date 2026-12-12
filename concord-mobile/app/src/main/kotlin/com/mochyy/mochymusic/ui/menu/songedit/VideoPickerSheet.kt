@@ -76,7 +76,14 @@ internal sealed interface VideoChoice {
 }
 
 @Stable
-private class VideoPickState(query: String, val startChoice: VideoChoice) {
+private class VideoPickState(
+    query: String,
+    val startChoice: VideoChoice,
+    /** what the search is for, so results can be ranked the way the automatic pick ranks them */
+    val title: String,
+    val artist: String,
+    val durationSec: Int,
+) {
     var query by mutableStateOf(query)
     var choice by mutableStateOf(startChoice)
     val results = mutableStateListOf<SongItem>()
@@ -96,6 +103,8 @@ fun VideoPickerSheet(
      * this the pick was only saved, the sheet closed, and the video needed a second tap to play.
      */
     onPicked: (String) -> Unit = {},
+    /** the song's length, so the picker can prefer the same recording and show its length */
+    durationSec: Int = 0,
 ) {
     val menuState = LocalMenuState.current
     val database = LocalDatabase.current
@@ -108,7 +117,7 @@ fun VideoPickerSheet(
             edit?.videoId != null -> VideoChoice.Picked(edit.videoId)
             else -> VideoChoice.Auto
         }
-        val state = VideoPickState("$title $artist".trim(), start)
+        val state = VideoPickState("$title $artist".trim(), start, title, artist, durationSec)
         val handle = arrayOfNulls<PopupSheetHandle>(1)
         var closed = false
         handle[0] = menuState.showWithHandle(
@@ -164,8 +173,12 @@ private fun VideoPickerContent(state: VideoPickState) {
         val found = withContext(Dispatchers.IO) {
             YouTube.search(text, YouTube.SearchFilter.FILTER_VIDEO).getOrNull()?.items.orEmpty().filterIsInstance<SongItem>()
         }
+        // Concord: best first, the same scoring the automatic pick uses, so the right video is at
+        // the top and the list no longer looks random
         state.results.clear()
-        state.results.addAll(found)
+        state.results.addAll(
+            com.mochyy.mochymusic.ui.player.VideoMatch.rank(found, state.title, state.artist, state.durationSec),
+        )
         state.searching = false
     }
 

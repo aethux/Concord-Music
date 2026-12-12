@@ -322,6 +322,32 @@ private fun PlayerSheet(
 
     var showExpandMenu by remember { mutableStateOf(false) }
     var seeVideo by remember { mutableStateOf(false) }
+    // the "no video" toast's own action, so a song with no match can be fixed without hunting for
+    // the menu: the picker opens right there
+    var quickVideoPick by remember { mutableStateOf(false) }
+
+    // Concord: hosted here, not with the player's other sheets: those are composed with the
+    // expanded player, so the toast's Pick button flipped a flag that nothing was reading while the
+    // player sat collapsed in the mini player.
+    if (quickVideoPick) {
+        com.mochyy.mochymusic.ui.menu.songedit.VideoPickerSheet(
+            songId = trackInfo.mediaId,
+            title = trackInfo.title,
+            artist = trackInfo.artist,
+            onDismiss = { quickVideoPick = false },
+            onPicked = {
+                quickVideoPick = false
+                com.mochyy.mochymusic.ui.player.VideoOverlay.show()
+            },
+        )
+    }
+    // Concord: the song menu's picker, the player's picker and the full-video picker show a video
+    // by turning this overlay on, not by queueing one. Queueing replaced the whole queue, which is
+    // why "switch to video" emptied it.
+    val videoOverlayRequest by com.mochyy.mochymusic.ui.player.VideoOverlay.requests.collectAsState()
+    LaunchedEffect(videoOverlayRequest) {
+        if (videoOverlayRequest > 0) seeVideo = true
+    }
     // Concord: an Apple song has no video of its own, so "see video" plays the YouTube copy the
     // matching pass recorded. That needs a scope and a context that outlive the menu closing.
     val appleVideoScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -937,7 +963,11 @@ private fun PlayerSheet(
         fun menuActionActive(action: com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction): Boolean = when (action) {
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.LIKE -> trackInfo.liked
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SLEEP_TIMER -> playerConnection.service.sleepTimer.isActive
-            com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SEE_VIDEO -> seeVideo || inAppleVideo
+            com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SEE_VIDEO ->
+                // Concord: "a video is up" is the truth of the picture, not a stored pick. A video
+                // started from "find video" used to leave this false, so the menu offered "See
+                // video" while one played and there was no way to stop it.
+                seeVideo || inAppleVideo || com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.showing != null
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.REPEAT -> transportState.repeatMode != Player.REPEAT_MODE_OFF
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SHUFFLE -> transportState.shuffleModeEnabled
             com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.ROTATE -> styleTurned
@@ -954,55 +984,66 @@ private fun PlayerSheet(
                 }
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SLEEP_TIMER -> showSleepTimer = true
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.SEE_VIDEO -> {
-                    // Concord: one button, two states. A YouTube row that is playing as a song's own
-                    // video (a hand pick, or a queue saved by an older build) is stopped here; every
-                    // other song, Apple's included, puts its official music video on the cover over
-                    // the song's own audio, which is what Mochy already does everywhere else.
-                    //
-                    // Apple songs used to take a branch of their own that queued the matched YouTube
-                    // row instead. The matcher prefers the art track for playback (it is the album
-                    // recording, MUSIC_VIDEO_TYPE_ATV), and an art track is audio: the sound switched
-                    // to YouTube and no picture was ever asked for, so "See video" looked like it
-                    // only changed where the audio comes from. The label changes on this same signal.
-                    if (inAppleVideo) {
-                        val songId = videoSongId
+                    // Concord: one button, two states, and the state is the picture: the overlay
+                    // the player itself turned on, a queued video from an older build, or a live
+                    // session — whichever is up, "Stop video" is right there.
+                    val playingVideo = com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.showing
+                    if (seeVideo || inAppleVideo || playingVideo != null) {
+                        // stopping never touches the queue: the picture goes and the song plays on
+                        seeVideo = false
+                        playingVideo?.let { com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.release(it) }
                         appleVideoSource = null
                         appleVideoId = null
-                        // Concord: the session is what renders the frame. Re-queueing the song
-                        // alone left it playing over the audio, so "Stop video" never stopped.
-                        com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.showing
-                            ?.let { session ->
-                                com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions
-                                    .release(session)
-                            }
-                        appleVideoScope.launch {
-                            // Concord: clear the stored pick first. The player resolves a song's
-                            // video from that pick, so without this the surface re-acquired the
-                            // same video the moment the song was queued back — "Stop video"
-                            // looked like it did nothing.
-                            songId?.let { id ->
-                                runCatching {
-                                    com.mochyy.mochymusic.songedit.SongEditSaver.setVideo(
-                                        database = database,
-                                        songId = id,
-                                        videoId = null,
-                                        noVideo = true,
+                        // A video an older build queued is an item of its own with no song under
+                        // it; that path still has to put the song back. New videos never come this
+                        // way, because they are an overlay and the queue was never changed.
+                        if (inAppleVideo) {
+                            val songId = videoSongId
+                            appleVideoScope.launch {
+                                songId?.let { id ->
+                                    runCatching {
+                                        com.mochyy.mochymusic.songedit.SongEditSaver.setVideo(
+                                            database = database,
+                                            songId = id,
+                                            videoId = null,
+                                            noVideo = true,
+                                        )
+                                    }
+                                }
+                                songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
+                                    playerConnection.playQueue(
+                                        ListQueue(
+                                            title = song.song.title,
+                                            items = listOf(song.toMediaItem()),
+                                        ),
                                     )
                                 }
+                                TopToaster.show(appleVideoContext.getString(R.string.apple_video_stopped))
                             }
-                            // the video replaced the queue, so the song has to be queued back
-                            songId?.let { id -> database.song(id).firstOrNull() }?.let { song ->
-                                playerConnection.playQueue(
-                                    ListQueue(
-                                        title = song.song.title,
-                                        items = listOf(song.toMediaItem()),
-                                    ),
-                                )
-                            }
-                            TopToaster.show(appleVideoContext.getString(R.string.apple_video_stopped))
                         }
                     } else {
-                        seeVideo = !seeVideo
+                        // ask before turning the overlay on, so a song with no video says so instead
+                        // of leaving an empty cover and no explanation
+                        appleVideoScope.launch {
+                            // a video picked by hand is the answer: never ask YouTube over it
+                            val picked = runCatching {
+                                com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.videoId
+                            }.getOrNull()
+                            val found = picked ?: runCatching {
+                                findOfficialMusicVideoId(trackInfo.title, trackInfo.artist)
+                            }.getOrNull()
+                            if (found == null) {
+                                TopToaster.show(
+                                    text = appleVideoContext.getString(R.string.apple_video_none),
+                                    iconRes = R.drawable.slow_motion_video,
+                                    actionLabel = appleVideoContext.getString(R.string.video_pick_action),
+                                    onAction = { quickVideoPick = true },
+                                    durationMs = 5 * 60_000L,
+                                )
+                            } else {
+                                seeVideo = true
+                            }
+                        }
                     }
                 }
                 com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction.REPEAT -> playerConnection.player.toggleRepeatMode()
@@ -1106,6 +1147,32 @@ private fun PlayerSheet(
                     } else null,
                     onArtBoundsChanged = { rects.cover = it },
                     onVideoShowingChange = { videoShowing = it },
+                    // Concord: the next song has no video, so video mode ends here and says why —
+                    // leaving the button on "Stop video" over a still cover read as a bug
+                    onVideoLookupSettled = { found ->
+                        if (!found && seeVideo) {
+                            android.util.Log.i(
+                                "VideoMatch",
+                                "overlay settled with no video for ${trackInfo.mediaId} (pick=${runCatching { com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.videoId }.getOrNull()})",
+                            )
+                            // a video the person chose is a different sentence from "none exists":
+                            // one means YouTube would not give us that video, the other means there
+                            // is nothing to choose
+                            val picked = runCatching {
+                                com.mochyy.mochymusic.songedit.SongEdits.of(trackInfo.mediaId)?.videoId
+                            }.getOrNull()
+                            seeVideo = false
+                            TopToaster.show(
+                                text = appleVideoContext.getString(
+                                    if (picked != null) R.string.apple_video_unreachable else R.string.apple_video_none,
+                                ),
+                                iconRes = R.drawable.slow_motion_video,
+                                actionLabel = appleVideoContext.getString(R.string.video_pick_action),
+                                onAction = { quickVideoPick = true },
+                                durationMs = 5 * 60_000L,
+                            )
+                        }
+                    },
                     ambient = if (isFlagship || backgroundStyle == PlayerBackgroundStyle.AMBIENT) ambient else null,
                     frostedCover = isFlagship,
                 )

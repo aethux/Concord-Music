@@ -441,6 +441,13 @@ fun MorphingCover(
     coverOffsetProvider: () -> Float = { 0f },
     // told when a youtube video starts or stops showing on the cover, so the chevron can offer the full video mode
     onVideoShowingChange: (Boolean) -> Unit = {},
+
+    /**
+     * Concord: told once the video lookup for the song settles — true when there is a video, false
+     * when there is none. The player uses it to drop out of video mode when the next song has no
+     * video, instead of leaving a "Stop video" button over a still cover.
+     */
+    onVideoLookupSettled: ((found: Boolean) -> Unit)? = null,
     // the new flagship's moving colours, fed from the picture, the video or the animated cover, and the backdrop when it's set to ambient
     ambient: AmbientColors? = null,
     // the new flagship's cover frosts into the backdrop by itself, so nothing is mirrored under it
@@ -474,13 +481,26 @@ fun MorphingCover(
     val playVideoBackground = if (alternateStyle) miniVideo else forceVideoBackground || playVideoPref || trackIsVideo
     // the audio of a track that is a video is that very video, so its own stream lines up exactly and needs no search;
     // the full video mode asked for the video itself, so it plays its own even with autoplay off, as the mode does
-    val videoInfo = rememberSongVideo(
+    val videoLookup = rememberSongVideoLookup(
         mediaId = trackInfo.mediaId,
         title = trackInfo.title,
         artist = trackInfo.artist,
         isVideoSong = if (miniVideo || forceVideoBackground) songIsVideo else trackIsVideo,
         enabled = playVideoBackground,
     )
+    val videoInfo = videoLookup.video
+    val currentOnVideoLookupSettled by androidx.compose.runtime.rememberUpdatedState(onVideoLookupSettled)
+    LaunchedEffect(trackInfo.mediaId, videoLookup.searching, videoInfo?.videoId, playVideoBackground) {
+        // Concord: temporary diagnostics for N4, remove with the ones in lookUpVideo
+        android.util.Log.i(
+            "VideoMatch",
+            "cover settle ${trackInfo.mediaId} searching=${videoLookup.searching} video=${videoInfo?.videoId ?: "none"} " +
+                "playVideoBackground=$playVideoBackground forceVideoBackground=$forceVideoBackground miniVideo=$miniVideo isVideoSong=$songIsVideo",
+        )
+        if (playVideoBackground && !videoLookup.searching) {
+            currentOnVideoLookupSettled?.invoke(videoInfo != null)
+        }
+    }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
     val miniVideoShown by remember(alternateStyle) {
         derivedStateOf { !alternateStyle || progressProvider() < MiniVideoUntil }

@@ -275,11 +275,9 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
                             onDismiss = { songForVideo = null },
                             onPicked = { youtubeId ->
                                 songForVideo = null
-                                videoPickConnection?.let { connection ->
-                                    videoPickScope.launch {
-                                        com.mochyy.mochymusic.ui.player.playYouTubeVideo(connection, youtubeId)
-                                    }
-                                }
+                                // Concord: the pick is saved; showing it is the overlay, not a
+                                // queue item (queueing one replaced the whole queue)
+                                com.mochyy.mochymusic.ui.player.VideoOverlay.show()
                             },
                         )
                     }

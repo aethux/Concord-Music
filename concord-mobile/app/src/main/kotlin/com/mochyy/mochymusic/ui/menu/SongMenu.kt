@@ -242,12 +242,24 @@ fun SongMenu(
             songId = song.id,
             title = song.song.title,
             artist = song.artists.joinToString(", ") { it.name },
+            durationSec = song.song.duration,
             onDismiss = { showVideoPicker = false },
             // Concord: the pick is the answer — play it now instead of needing a second tap
             onPicked = { youtubeId ->
                 showVideoPicker = false
                 coroutineScope.launch {
-                    com.mochyy.mochymusic.ui.player.playYouTubeVideo(playerConnection, youtubeId)
+                    // Concord: the picker already saved this video to the song. Showing it must not
+                    // queue anything — that replaced the whole queue — so the player's overlay is
+                    // turned on for the song that is playing, and a pick for another song simply
+                    // plays with it next time.
+                    if (playerConnection.mediaMetadata.value?.id == song.id) {
+                        com.mochyy.mochymusic.ui.player.VideoOverlay.show()
+                    } else {
+                        com.mochyy.mochymusic.ui.component.TopToaster.show(
+                            text = context.getString(com.mochyy.mochymusic.R.string.concord_video_saved),
+                            iconRes = com.mochyy.mochymusic.R.drawable.slow_motion_video,
+                        )
+                    }
                 }
             },
         )

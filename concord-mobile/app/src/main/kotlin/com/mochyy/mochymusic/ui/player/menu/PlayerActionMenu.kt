@@ -590,13 +590,13 @@ fun PlayerActionMenu(
             songId = song.id,
             title = song.title,
             artist = song.artists.joinToString { it.name },
+            durationSec = song.duration,
             onDismiss = { songForVideo = null },
             // the pick plays: it used to only be saved, so the video never came up
             onPicked = { youtubeId ->
                 songForVideo = null
-                scope.launch {
-                    com.mochyy.mochymusic.ui.player.playYouTubeVideo(playerConnection, youtubeId)
-                }
+                // Concord: the pick is saved; showing it is the overlay, not a queue item
+                com.mochyy.mochymusic.ui.player.VideoOverlay.show()
             },
         )
     }

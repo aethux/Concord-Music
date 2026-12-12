@@ -158,22 +158,12 @@ fun rememberSongVideoLookup(
     var searched by remember(mediaId, pick) { mutableStateOf(false) }
     val searching = enabled && found == null && !searched
     LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick) {
-        // Concord: temporary diagnostics for N4, remove with the ones in lookUpVideo
-        android.util.Log.i(
-            "VideoMatch",
-            "lookup effect $mediaId pick=$pick enabled=$enabled isVideoSong=$isVideoSong found=${found != null} searched=$searched",
-        )
         if (!enabled || mediaId.isBlank()) {
-            android.util.Log.i(
-                "VideoMatch",
-                "lookup effect $mediaId -> skipped (enabled=$enabled blank=${mediaId.isBlank()})",
-            )
             found = null
             searched = false
             return@LaunchedEffect
         }
         if (found != null) {
-            android.util.Log.i("VideoMatch", "lookup effect $mediaId -> already has a video")
             searched = true
             return@LaunchedEffect
         }
@@ -185,7 +175,6 @@ fun rememberSongVideoLookup(
         val durationSec = playerConnection?.mediaMetadata?.value
             ?.takeIf { it.id == mediaId }?.duration
             ?: 0
-        android.util.Log.i("VideoMatch", "lookup effect $mediaId -> looking up after settle (${durationSec}s)")
         found = lookUpVideo(mediaId, title, artist, isVideoSong, durationSec)
         searched = true
     }
@@ -230,43 +219,16 @@ internal suspend fun lookUpVideo(
 ): OfficialMusicVideo? =
     lookupLock.withLock {
         val edit = SongEdits.of(mediaId)
-        // Concord: temporary diagnostics for N4 (a hand-picked video never reaches the resolver).
-        // Remove once the cause is known and fixed.
-        if (edit?.noVideo == true) {
-            android.util.Log.i(
-                "VideoMatch",
-                "lookUpVideo $mediaId -> early return: noVideo is set (pick=${edit.videoId})",
-            )
-            return@withLock null
-        }
+        if (edit?.noVideo == true) return@withLock null
         val key = videoCacheKey(mediaId, isVideoSong)
-        if (YouTubeVideoUrlCache.contains(key)) {
-            val cached = YouTubeVideoUrlCache.get(key)
-            android.util.Log.i(
-                "VideoMatch",
-                "lookUpVideo $mediaId -> cache key=$key = ${cached?.videoId ?: "null (cached miss)"}",
-            )
-            return@withLock cached
-        }
+        if (YouTubeVideoUrlCache.contains(key)) return@withLock YouTubeVideoUrlCache.get(key)
         val picked = edit?.videoId
-        if (picked == null && !isVideoSong && (title.isBlank() || artist.isBlank())) {
-            android.util.Log.i(
-                "VideoMatch",
-                "lookUpVideo $mediaId -> early return: blank metadata (title=\"$title\" artist=\"$artist\" isVideoSong=$isVideoSong)",
-            )
-            return@withLock null
-        }
-        val branch = if (picked != null) "pick=$picked" else if (isVideoSong) "self" else "search"
-        android.util.Log.i("VideoMatch", "lookUpVideo $mediaId -> branch $branch")
+        if (picked == null && !isVideoSong && (title.isBlank() || artist.isBlank())) return@withLock null
         val resolved = when {
             picked != null -> ownMusicVideo(picked)
             isVideoSong -> ownMusicVideo(mediaId)
             else -> findOfficialMusicVideo(title, artist, durationSec)
         }
-        android.util.Log.i(
-            "VideoMatch",
-            "lookUpVideo $mediaId -> resolved ${resolved?.videoId ?: "null"} (branch $branch, cache key=$key)",
-        )
         // Concord: a miss is remembered, so a song with no video isn't searched again on every
         // recomposition. A hand-picked video is the exception — it exists, so a transient stream
         // failure must not become a permanent "no video" for the rest of the session. That is what

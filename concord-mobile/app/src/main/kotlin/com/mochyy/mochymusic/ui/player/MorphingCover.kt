@@ -492,12 +492,6 @@ fun MorphingCover(
     val videoInfo = videoLookup.video
     val currentOnVideoLookupSettled by androidx.compose.runtime.rememberUpdatedState(onVideoLookupSettled)
     LaunchedEffect(trackInfo.mediaId, videoLookup.searching, videoInfo?.videoId, playVideoBackground) {
-        // Concord: temporary diagnostics for N4, remove with the ones in lookUpVideo
-        android.util.Log.i(
-            "VideoMatch",
-            "cover settle ${trackInfo.mediaId} searching=${videoLookup.searching} video=${videoInfo?.videoId ?: "none"} " +
-                "playVideoBackground=$playVideoBackground forceVideoBackground=$forceVideoBackground miniVideo=$miniVideo isVideoSong=$songIsVideo",
-        )
         if (playVideoBackground && !videoLookup.searching) {
             currentOnVideoLookupSettled?.invoke(videoInfo != null)
         }

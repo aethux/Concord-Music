@@ -238,6 +238,32 @@ class AppleClient(
         return AppleLibrary.catalogArtistId(page)
     }
 
+    /**
+     * Concord (#7): Apple has no favourites *read* endpoint, and the library artists list carries
+     * only a name, so `inFavorites` on that read is not answered. The catalogue artist resource
+     * does carry it, and the collection endpoint answers a batch of ids in one request.
+     */
+    suspend fun artistFavorites(catalogIds: List<String>): Map<String, Boolean> {
+        if (catalogIds.isEmpty()) return emptyMap()
+        val storefront = storefront()
+        val found = HashMap<String, Boolean>()
+        catalogIds.distinct().chunked(50).forEach { chunk ->
+            val page = runCatching {
+                page(
+                    "/v1/catalog/$storefront/artists?ids=${chunk.joinToString(",")}" +
+                        "&extend=inFavorites&fields%5Bartists%5D=name",
+                )
+            }.getOrNull() ?: return@forEach
+            page["data"].array().forEach { item ->
+                val obj = item.obj() ?: return@forEach
+                val id = obj.idString("id") ?: return@forEach
+                val favorite = (obj["attributes"].obj()?.get("inFavorites") as? JsonPrimitive)?.booleanOrNull
+                if (favorite != null) found[id] = favorite
+            }
+        }
+        return found
+    }
+
     /** Catalog ids for a search term, best match first. Reads only; used to pick sandbox songs. */
     suspend fun searchSongs(term: String, limit: Int = 10): List<String> {
         val storefront = storefront()

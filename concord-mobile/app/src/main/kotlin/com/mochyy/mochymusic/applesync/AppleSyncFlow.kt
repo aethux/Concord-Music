@@ -110,8 +110,20 @@ object AppleSyncFlow {
                     runCatching { AppleClient(pair).libraryArtists() }.getOrDefault(emptyList())
                 } ?: emptyList()
             }
+            // Concord (#7): the favourite is not on the library list, so read it in bulk from the
+            // catalogue artists behind those rows — 50 ids a request, and only for this sync.
+            val artistFavorites = timed("artist favourites") {
+                val ids = artists.mapNotNull { it.catalogId }
+                if (ids.isEmpty()) {
+                    emptyMap()
+                } else {
+                    entry.tokens().read()?.let { pair ->
+                        runCatching { AppleClient(pair).artistFavorites(ids) }.getOrDefault(emptyMap())
+                    } ?: emptyMap()
+                }
+            }
             timed("artist rows") {
-                runCatching { AppleLibraryArtists.run(entry.database(), artists) }
+                runCatching { AppleLibraryArtists.run(entry.database(), artists, artistFavorites) }
                 // the same read already carries each library artist's catalogue twin; record the
                 // mapping here so opening a library artist never waits on a request or a search
                 runCatching {

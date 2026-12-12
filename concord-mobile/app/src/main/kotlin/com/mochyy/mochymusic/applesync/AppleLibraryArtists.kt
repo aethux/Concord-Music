@@ -21,12 +21,18 @@ object AppleLibraryArtists {
 
     data class Result(val artists: Int, val rekeyed: Int)
 
-    fun run(database: MusicDatabase, remote: List<RemoteLibraryArtist>): Result {
+    fun run(
+        database: MusicDatabase,
+        remote: List<RemoteLibraryArtist>,
+        /** catalogue id -> inFavorites, read in bulk: the library list itself doesn't answer it */
+        favorites: Map<String, Boolean> = emptyMap(),
+    ): Result {
         var written = 0
         var rekeyed = 0
         database.transaction {
             remote.forEach { artist ->
                 if (artist.id.isBlank() || artist.name.isBlank()) return@forEach
+                val favourite = artist.catalogId?.let { favorites[it] } ?: artist.inFavorites
                 val existing = database.artistByName(artist.name)
                 when {
                     existing == null -> {
@@ -37,7 +43,7 @@ object AppleLibraryArtists {
                                 thumbnailUrl = artist.artworkUrl,
                                 // Concord: the heart is known from this read now, not only after
                                 // the artist's page has been opened (#7)
-                                bookmarkedAt = if (artist.inFavorites == true) java.time.LocalDateTime.now() else null,
+                                bookmarkedAt = if (favourite == true) java.time.LocalDateTime.now() else null,
                             ),
                         )
                         written++
@@ -48,7 +54,7 @@ object AppleLibraryArtists {
                         // only one that can carry its favourite without opening the page
                         val patched = existing.copy(
                             thumbnailUrl = existing.thumbnailUrl ?: artist.artworkUrl,
-                            bookmarkedAt = when (artist.inFavorites) {
+                            bookmarkedAt = when (favourite) {
                                 true -> existing.bookmarkedAt ?: java.time.LocalDateTime.now()
                                 false -> null
                                 null -> existing.bookmarkedAt
@@ -68,7 +74,7 @@ object AppleLibraryArtists {
                     existing.id.all(Char::isDigit) -> Unit
 
                     else -> {
-                        database.rekey(existing, artist)
+                        database.rekey(existing, artist, favourite)
                         rekeyed++
                     }
                 }
@@ -78,14 +84,18 @@ object AppleLibraryArtists {
     }
 
     /** One artist row moved from a generated id onto Apple's, links included. */
-    private fun MusicDatabase.rekey(existing: ArtistEntity, artist: RemoteLibraryArtist) {
+    private fun MusicDatabase.rekey(
+        existing: ArtistEntity,
+        artist: RemoteLibraryArtist,
+        favourite: Boolean?,
+    ) {
         insert(
             existing.copy(
                 id = artist.id,
                 name = artist.name,
                 thumbnailUrl = existing.thumbnailUrl ?: artist.artworkUrl,
                 bookmarkedAt = existing.bookmarkedAt
-                    ?: if (artist.inFavorites == true) java.time.LocalDateTime.now() else null,
+                    ?: if (favourite == true) java.time.LocalDateTime.now() else null,
             ),
         )
         // move what can move, then drop the leftovers a primary-key clash held back

@@ -104,6 +104,9 @@ import com.mochyy.mochymusic.ui.component.SongSwipeBox
 import com.mochyy.mochymusic.ui.component.librarySwipeAction
 import com.mochyy.mochymusic.ui.component.queueSwipeAction
 import com.mochyy.mochymusic.ui.menu.SongMenu
+import com.mochyy.mochymusic.ui.menu.AlbumMenu
+import com.mochyy.mochymusic.ui.menu.ArtistMenu
+import com.mochyy.mochymusic.ui.menu.PlaylistMenu
 import com.mochyy.mochymusic.ui.player.asMediaItem
 import com.mochyy.mochymusic.ui.player.asSong
 import com.mochyy.mochymusic.ui.player.openAppleMusicVideo
@@ -120,7 +123,7 @@ import kotlinx.coroutines.launch
 private val VideoCardWidth = 230.dp
 
 /** Home separates its sections with air, not rules; this is the same distance it uses. */
-private val SectionSpacing = 34.dp
+internal val SectionSpacing = 34.dp
 
 /** The result kinds the chip row offers, in Apple's own order. `Kind` null is "everything". */
 private enum class SearchChip(val labelRes: Int, val kind: AppleSearchItem.Kind?) {
@@ -460,6 +463,7 @@ fun AppleSearchScreen(
                             localRows(
                                 rows = localItems,
                                 headerRes = R.string.apple_search_in_library,
+                                navController = navController,
                                 onOpen = openLocal,
                             )
                         }
@@ -492,6 +496,7 @@ fun AppleSearchScreen(
                         localRows(
                             rows = localItems,
                             headerRes = R.string.apple_search_in_library,
+                            navController = navController,
                             onOpen = openLocal,
                         )
 
@@ -908,6 +913,7 @@ private fun LazyListScope.localRows(
     rows: List<LocalItem>,
     /** a string resource: it is read inside the item, where a composable may run */
     headerRes: Int,
+    navController: NavController,
     onOpen: (LocalItem) -> Unit,
 ) {
     if (rows.isEmpty()) return
@@ -924,6 +930,20 @@ private fun LazyListScope.localRows(
     ) { item ->
         val songId = (item as? Song)?.id
         val marks = com.mochyy.mochymusic.ui.component.rememberStoredSongMarks(songId)
+        // Concord: the library rows had neither the "…" nor a long press, though every other row in
+        // this search has both. Same menu as the rest of the app, opened either way.
+        val menuState = LocalMenuState.current
+        val menuScope = rememberCoroutineScope()
+        val openMenu: () -> Unit = {
+            menuState.show {
+                when (item) {
+                    is Song -> SongMenu(originalSong = item, navController = navController, onDismiss = menuState::dismiss)
+                    is Album -> AlbumMenu(originalAlbum = item, navController = navController, onDismiss = menuState::dismiss)
+                    is Artist -> ArtistMenu(originalArtist = item, coroutineScope = menuScope, onDismiss = menuState::dismiss)
+                    is Playlist -> PlaylistMenu(playlist = item, coroutineScope = menuScope, onDismiss = menuState::dismiss)
+                }
+            }
+        }
         SearchResultRow(
             title = item.title,
             subtitle = localSubtitle(item),
@@ -932,6 +952,8 @@ private fun LazyListScope.localRows(
             circle = item is Artist,
             inLibrary = item is Song && marks.second,
             favourite = item is Song && marks.first,
+            onLongClick = openMenu,
+            onMenu = openMenu,
         )
     }
     item(key = "local_gap") { Spacer(modifier = Modifier.height(SectionSpacing)) }

@@ -206,7 +206,11 @@ fun PlayerProgressSlider(
         fill.follow(
             target = {
                 val duration = progress.value.duration
-                if (duration <= 0L) 0f else ((sliderPosition ?: pendingSeek ?: clock()).toFloat() / duration).coerceIn(0f, 1f)
+                // Concord: while a video carries the sound the time texts read the video's clock, so
+                // the bar must too; the player's own position is the muted song and would drift from
+                // the numbers and spring back after a seek
+                val at = sliderPosition ?: pendingSeek ?: if (progress.value.fromVideo) progress.value.position else clock()
+                if (duration <= 0L) 0f else (at.toFloat() / duration).coerceIn(0f, 1f)
             },
             moving = { transport.value.isPlaying || sliderPosition != null },
         )

@@ -296,6 +296,7 @@ class PlayerConnection(
                                 position = clip.first,
                                 duration = clip.second,
                                 percentage = if (clip.second > 0L) clip.first.toFloat() / clip.second else 0f,
+                                fromVideo = true,
                             )
                         )
                     } else if (p != null) {

@@ -51,4 +51,10 @@ data class ProgressState(
     val position: Long = 0L,
     val duration: Long = 0L,
     val percentage: Float = 0f,
+    /**
+     * Concord: true while these numbers come from a video's own clock rather than the player's.
+     * The bar's fill has to follow the same source as the time texts, or it drifts from them and
+     * springs back after a seek that actually moved the video.
+     */
+    val fromVideo: Boolean = false,
 )

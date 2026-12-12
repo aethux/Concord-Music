@@ -98,6 +98,7 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.constants.ThumbnailCornerRadius
 import com.mochyy.mochymusic.extensions.togglePlayPause
 import com.mochyy.mochymusic.ui.player.models.TrackInfo
+import com.mochyy.mochymusic.ui.player.video.VideoLoadingIndicator
 import com.mochyy.mochymusic.ui.utils.resize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1191,6 +1192,15 @@ fun MorphingCover(
                             .graphicsLayer { alpha = discWeight(progressProvider, lyricsProgressProvider) },
                     )
                 }
+
+                // Concord: a video the person asked for takes a moment to be found and to reach its
+                // first frame, and the cover used to sit there with nothing happening. This ring says
+                // it is coming, and goes the instant there is a picture (or the lookup failed and the
+                // player took the overlay back).
+                VideoLoadingIndicator(
+                    loading = forceVideoBackground && !isDiscStyle && (videoInfo == null || !liveVideoShown),
+                    modifier = Modifier.align(Alignment.Center),
+                )
             }
         }
 

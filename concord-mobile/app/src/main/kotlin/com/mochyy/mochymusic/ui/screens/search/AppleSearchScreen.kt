@@ -290,7 +290,7 @@ fun AppleSearchScreen(
         }
     }
     // a song row's menu is the app's own sheet, opened on the catalogue row: everything a library
-    // row offers, with Apple's writes behind it. The other kinds have no song menu, so no dots.
+    // row offers, with Apple's writes behind it. The other kinds share their card from the dots.
     val openSongMenu: (AppleSearchItem) -> Unit = { item ->
         menuState.show {
             SongMenu(
@@ -300,8 +300,37 @@ fun AppleSearchScreen(
             )
         }
     }
+    val shareCard: (AppleSearchItem) -> Unit = { item ->
+        // Concord (F6): the card goes with the catalogue page the row stands for
+        val path = when (item.kind) {
+            AppleSearchItem.Kind.Album -> "album"
+            AppleSearchItem.Kind.Artist -> "artist"
+            AppleSearchItem.Kind.Playlist -> "playlist"
+            else -> null
+        }
+        com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+            com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                kind = when (item.kind) {
+                    AppleSearchItem.Kind.Artist -> com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ARTIST
+                    AppleSearchItem.Kind.Playlist -> com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.PLAYLIST
+                    else -> com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ALBUM
+                },
+                title = item.title,
+                subtitle = item.subtitle,
+                artworkUrl = item.artworkUrl,
+                link = path?.let { "https://music.apple.com/$it/${item.id}" },
+            ),
+        )
+    }
     val menuFor: (AppleSearchItem) -> (() -> Unit)? = { item ->
-        if (item.kind == AppleSearchItem.Kind.Song) ({ openSongMenu(item) }) else null
+        when (item.kind) {
+            AppleSearchItem.Kind.Song -> ({ openSongMenu(item) })
+            AppleSearchItem.Kind.Album,
+            AppleSearchItem.Kind.Artist,
+            AppleSearchItem.Kind.Playlist,
+            -> ({ shareCard(item) })
+            else -> null
+        }
     }
     val openApple: (AppleSearchItem) -> Unit = { item ->
         when (item.kind) {

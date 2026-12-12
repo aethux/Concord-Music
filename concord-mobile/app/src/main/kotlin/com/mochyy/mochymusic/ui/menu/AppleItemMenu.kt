@@ -216,13 +216,22 @@ fun AppleItemMenu(
                             },
                             onClick = {
                                 onDismiss()
-                                val intent = Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, url)
+                                // Concord (F6): the same card as every other album, artist and
+                                // playlist share, keeping the Apple Music page the menu already had
+                                val kind = when {
+                                    artistId != null -> com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ARTIST
+                                    item.kind == AppleHomeItem.Kind.Album -> com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ALBUM
+                                    else -> com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.PLAYLIST
                                 }
-                                // a phone with no share sheet must not crash on a menu row
-                                runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+                                com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                    com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                        kind = kind,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        artworkUrl = item.artworkUrl,
+                                        link = url,
+                                    ),
+                                )
                             },
                         )
                     },

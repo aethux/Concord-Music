@@ -506,6 +506,20 @@ fun ArtistScreen(
                                         Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                                page?.artist?.let { artistPage ->
+                                    ArtistMenuItem(text = stringResource(R.string.share), icon = R.drawable.share) {
+                                        dismiss()
+                                        com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                            com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                                kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ARTIST,
+                                                title = artistPage.title,
+                                                subtitle = null,
+                                                artworkUrl = artistPage.thumbnail,
+                                                link = artistPage.shareLink,
+                                            ),
+                                        )
+                                    }
+                                }
                             },
                         )
                     }

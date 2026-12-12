@@ -1290,6 +1290,10 @@ internal fun CircleAction(
     contentDescription: String,
     onClick: () -> Unit,
     spinOnClick: Boolean = false,
+    /** the glyph's colour; a loved heart wears the app's red */
+    tint: Color = PillContent,
+    /** the circle behind it; a loved heart sits on a soft red wash instead of the neutral pill */
+    containerColor: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val spin = remember { Animatable(0f) }
@@ -1300,7 +1304,7 @@ internal fun CircleAction(
             .pressBounce(interaction)
             .size(33.dp)
             .clip(CircleShape)
-            .background(PillFill)
+            .background(containerColor ?: PillFill)
             .clickable(interactionSource = interaction, indication = RemoteFocus) {
                 if (spinOnClick) {
                     scope.launch {
@@ -1319,7 +1323,7 @@ internal fun CircleAction(
             Icon(
                 painter = painterResource(res),
                 contentDescription = contentDescription,
-                tint = PillContent,
+                tint = tint,
                 modifier = Modifier
                     .size(17.dp)
                     .graphicsLayer { rotationZ = spin.value * 360f },

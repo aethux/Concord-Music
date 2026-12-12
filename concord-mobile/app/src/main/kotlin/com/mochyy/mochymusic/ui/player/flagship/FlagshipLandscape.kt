@@ -631,7 +631,7 @@ private fun CoverButtons(
     ) {
         PressScaleActionButton(
             icon = if (liked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill,
-            tint = Color.White,
+            tint = if (liked) androidx.compose.material3.MaterialTheme.colorScheme.error else Color.White,
             containerColor = Color.White.copy(alpha = if (liked) 0.3f else 0.18f),
             size = ButtonSize,
             onClick = { likeBurst.likeFromButton(LikeSlot.PLAYER, liked, connection::toggleLike) },

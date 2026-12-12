@@ -426,6 +426,8 @@ internal fun ArtistActions(
     onRadio: (() -> Unit)? = null,
     /** shuffles the artist's songs, when the page has songs to shuffle */
     onShuffle: (() -> Unit)? = null,
+    /** opens the artist's share card */
+    onShare: (() -> Unit)? = null,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         if (showSubscribe) {
@@ -454,11 +456,25 @@ internal fun ArtistActions(
                 onClick = onShuffle,
             )
         }
+        if (onShare != null) {
+            Spacer(Modifier.width(if (showSubscribe) 4.dp else 9.dp))
+            CircleAction(
+                icon = R.drawable.share,
+                contentDescription = stringResource(R.string.share),
+                onClick = onShare,
+            )
+        }
         Spacer(Modifier.width(if (showSubscribe) 4.dp else 9.dp))
         CircleAction(
             icon = if (liked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill,
             contentDescription = stringResource(if (liked) R.string.liked else R.string.like),
             onClick = onLike,
+            tint = if (liked) androidx.compose.material3.MaterialTheme.colorScheme.error else com.mochyy.mochymusic.ui.component.detail.PillContent,
+            containerColor = if (liked) {
+                androidx.compose.material3.MaterialTheme.colorScheme.error.copy(alpha = 0.20f)
+            } else {
+                null
+            },
         )
         AnimatedVisibility(
             visible = showSubscribe,

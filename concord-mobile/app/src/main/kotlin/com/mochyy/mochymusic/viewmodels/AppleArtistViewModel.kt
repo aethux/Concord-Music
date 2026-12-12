@@ -217,8 +217,21 @@ class AppleArtistViewModel @Inject constructor(
             } else {
                 artistId
             }
-            val artist = client?.let { runCatching { it.artistPage(id) }.getOrNull() }
+            // Concord (#9): one 429 or a dropped read used to fail the whole page on the first
+            // try. Retry each candidate once, and fall back to the library id if the catalogue
+            // page does not answer.
+            val artist = run {
+                for (candidate in listOf(id, artistId).distinct()) {
+                    repeat(2) { attempt ->
+                        val page = client?.let { c -> runCatching { c.artistPage(candidate) }.getOrNull() }
+                        if (page != null) return@run page
+                        if (attempt == 0) kotlinx.coroutines.delay(600)
+                    }
+                }
+                null
+            }
             if (artist == null) {
+                timber.log.Timber.tag("AppleArtist").w("artist page failed for $artistId (tried $id)")
                 _failed.value = true
                 return@launch
             }

@@ -275,7 +275,7 @@ fun QueueScreen(
             Spacer(modifier = Modifier.weight(1f))
             PressScaleActionButton(
                 icon = if (trackInfo.liked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill,
-                tint = if (trackInfo.liked) Color.White else Color.White.copy(alpha = 0.85f),
+                tint = if (trackInfo.liked) androidx.compose.material3.MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.85f),
                 containerColor = if (trackInfo.liked) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.15f),
                 onClick = {
                     if (likeBurst != null) {

@@ -15,6 +15,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import com.mochyy.mochymusic.ui.component.LocalMenuState
+import com.mochyy.mochymusic.ui.menu.SongMenu
+import com.mochyy.mochymusic.ui.screens.search.SearchOverflowDots
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -116,6 +119,7 @@ fun AppleArtistScreen(
     viewModel: AppleArtistViewModel = hiltViewModel(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
+    val menuState = LocalMenuState.current
     val page by viewModel.page.collectAsState()
     val failed by viewModel.failed.collectAsState()
     val signedOut by viewModel.signedOut.collectAsState()
@@ -331,6 +335,17 @@ fun AppleArtistScreen(
                             },
                             // one-shot: a new order and a random song every tap
                             onShuffle = { play(songs, shuffled = true) },
+                            onShare = {
+                                com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                    com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                        kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ARTIST,
+                                        title = name,
+                                        subtitle = null,
+                                        artworkUrl = artFallback,
+                                        link = null,
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
@@ -400,6 +415,11 @@ fun AppleArtistScreen(
                             val id = songs[index].id
                             if (id == mediaMetadata?.id) playerConnection.togglePlayPause() else play(songs, false, index)
                         },
+                        onSongMenu = { song ->
+                            menuState.show {
+                                SongMenu(originalSong = song, navController = navController, onDismiss = menuState::dismiss)
+                            }
+                        },
                         onViewAll = null,
                         modifier = Modifier.revealOnAppear(key = "top_grid", seenState = revealSeen),
                     )
@@ -425,6 +445,11 @@ fun AppleArtistScreen(
                             val id = librarySongs[index].id
                             if (id == mediaMetadata?.id) playerConnection.togglePlayPause()
                             else play(librarySongs, false, index)
+                        },
+                        onSongMenu = { song ->
+                            menuState.show {
+                                SongMenu(originalSong = song, navController = navController, onDismiss = menuState::dismiss)
+                            }
                         },
                         onViewAll = { navController.navigate("apple_artist_songs/${viewModel.artistId}/library") },
                         modifier = Modifier.revealOnAppear(key = "library_grid", seenState = revealSeen),
@@ -608,6 +633,7 @@ private fun ArtistSongGrid(
     playingId: () -> String?,
     isPlaying: () -> Boolean,
     onSong: (Int) -> Unit,
+    onSongMenu: (Song) -> Unit,
     /** when given, the grid stops at three columns and its ninth cell is View all */
     onViewAll: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -634,6 +660,8 @@ private fun ArtistSongGrid(
                     active = song.id == playingId(),
                     playing = song.id == playingId() && isPlaying(),
                     onClick = { onSong(index) },
+                    onLongClick = { onSongMenu(song) },
+                    onMenu = { onSongMenu(song) },
                     modifier = Modifier.width(columnWidth),
                 )
             }
@@ -653,13 +681,15 @@ private fun CompactTrackRow(
     active: Boolean,
     playing: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 4.dp),
     ) {
         AsyncImage(
@@ -696,6 +726,7 @@ private fun CompactTrackRow(
             Spacer(Modifier.width(8.dp))
             com.mochyy.mochymusic.ui.component.SongMark(marks.first, marks.second)
         }
+        SearchOverflowDots(onClick = onMenu)
     }
 }
 

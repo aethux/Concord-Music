@@ -450,6 +450,9 @@ fun PlayerActionMenu(
                 Spacer(modifier = Modifier.height(SectionGap))
 
                 MenuRow(
+                    iconTint = if (stationFavorited || trackInfo.liked) {
+                        androidx.compose.material3.MaterialTheme.colorScheme.error
+                    } else null,
                     icon = if (stationId != null) {
                         if (stationFavorited) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill
                     } else if (trackInfo.liked) {
@@ -613,6 +616,10 @@ internal fun MenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** for a glyph that draws larger than the rest, e.g. the play triangle */
+    iconSize: androidx.compose.ui.unit.Dp? = null,
+    /** the glyph's colour; a loved heart wears the app's red */
+    iconTint: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val contentAlpha = if (enabled) 1f else 0.35f
@@ -630,7 +637,11 @@ internal fun MenuRow(
             )
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        SheetIcon(icon, tint = Color.White.copy(alpha = contentAlpha))
+        SheetIcon(
+            icon,
+            size = iconSize ?: com.mochyy.mochymusic.ui.component.SheetIconSize,
+            tint = iconTint ?: Color.White.copy(alpha = contentAlpha),
+        )
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = title,

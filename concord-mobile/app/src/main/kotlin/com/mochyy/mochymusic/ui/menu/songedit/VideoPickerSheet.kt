@@ -219,6 +219,20 @@ private fun VideoPickerContent(state: VideoPickState) {
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.03).em,
         )
+        // Concord: the song's own length, since every result below shows its own and the pick is
+        // often "which one is the same recording"; the scorer already prefers the matching length.
+        if (state.durationSec > 0) {
+            Text(
+                text = stringResource(
+                    R.string.video_pick_song_length,
+                    makeTimeString(state.durationSec * 1000L),
+                ),
+                color = Color.White.copy(alpha = 0.45f),
+                fontFamily = InterFontFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
         Spacer(Modifier.height(22.dp))
         SheetSearchField(
             value = state.query,

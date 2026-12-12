@@ -62,6 +62,8 @@
     <!-- select video -->
     <string name="video_pick_title">Select video</string>
     <string name="video_pick_subtitle">Wrong video? Or none?</string>
+    <!-- the song's own length, so a manual pick can match the recording by eye -->
+    <string name="video_pick_song_length">This song is %1$s</string>
     <string name="video_pick_search">Search YouTube videos</string>
     <string name="video_pick_auto">Let Concord find it</string>
     <string name="video_pick_auto_desc">The official video, when there is one</string>

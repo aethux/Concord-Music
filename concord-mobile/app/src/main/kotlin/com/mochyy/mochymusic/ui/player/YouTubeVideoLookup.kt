@@ -65,8 +65,8 @@ object YouTubeVideoUrlCache {
     }
 }
 
-suspend fun findOfficialMusicVideo(title: String, artist: String): OfficialMusicVideo? {
-    val videoId = findOfficialMusicVideoId(title, artist) ?: return null
+suspend fun findOfficialMusicVideo(title: String, artist: String, durationSec: Int = 0): OfficialMusicVideo? {
+    val videoId = findOfficialMusicVideoId(title, artist, durationSec) ?: return null
     val streams = YTPlayerUtils.resolveVideoStreams(videoId).getOrNull() ?: return null
     return OfficialMusicVideo(videoId = videoId, streams = streams)
 }
@@ -143,6 +143,7 @@ fun rememberSongVideoLookup(
     enabled: Boolean,
 ): SongVideoLookup {
     // a video picked in "select video" (or none) changes what's looked up, so it keys everything below
+    val playerConnection = LocalPlayerConnection.current
     val edits by SongEdits.all.collectAsState()
     val pick = edits[mediaId]?.let { if (it.noVideo) NoVideoPick else it.videoId }
     // the first song takes its video straight from the cache, so the cover's video turning into the full video mode never gaps; later songs settle first
@@ -178,8 +179,14 @@ fun rememberSongVideoLookup(
         }
         // skipping through songs shouldn't look up, and then start a decoder for, every song passed on the way
         delay(LookupSettleMs)
-        android.util.Log.i("VideoMatch", "lookup effect $mediaId -> looking up after settle")
-        found = lookUpVideo(mediaId, title, artist, isVideoSong)
+        // Concord: the automatic pick scored titles and artists but not length, because the length
+        // never reached it. The playing song has it; a picker result and the right upload are the
+        // same recording, so a matching length is a real signal and a wrong one is a warning.
+        val durationSec = playerConnection?.mediaMetadata?.value
+            ?.takeIf { it.id == mediaId }?.duration
+            ?: 0
+        android.util.Log.i("VideoMatch", "lookup effect $mediaId -> looking up after settle (${durationSec}s)")
+        found = lookUpVideo(mediaId, title, artist, isVideoSong, durationSec)
         searched = true
     }
     val video = found
@@ -214,7 +221,13 @@ fun hasFoundVideo(mediaId: String, isVideoSong: Boolean): Boolean = cachedVideo(
 // one lookup at a time: the mini player and the full video mode both ask for the playing song, and the second finds the first's answer cached
 private val lookupLock = Mutex()
 
-internal suspend fun lookUpVideo(mediaId: String, title: String, artist: String, isVideoSong: Boolean): OfficialMusicVideo? =
+internal suspend fun lookUpVideo(
+    mediaId: String,
+    title: String,
+    artist: String,
+    isVideoSong: Boolean,
+    durationSec: Int = 0,
+): OfficialMusicVideo? =
     lookupLock.withLock {
         val edit = SongEdits.of(mediaId)
         // Concord: temporary diagnostics for N4 (a hand-picked video never reaches the resolver).
@@ -248,7 +261,7 @@ internal suspend fun lookUpVideo(mediaId: String, title: String, artist: String,
         val resolved = when {
             picked != null -> ownMusicVideo(picked)
             isVideoSong -> ownMusicVideo(mediaId)
-            else -> findOfficialMusicVideo(title, artist)
+            else -> findOfficialMusicVideo(title, artist, durationSec)
         }
         android.util.Log.i(
             "VideoMatch",

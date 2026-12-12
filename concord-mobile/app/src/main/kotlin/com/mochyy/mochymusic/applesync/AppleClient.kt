@@ -216,7 +216,9 @@ class AppleClient(
      * `next` is a bare offset URL and drops them.
      */
     suspend fun libraryArtists(maxPages: Int = 20): List<RemoteLibraryArtist> {
-        val query = "limit=100&sort=name&include=catalog&art%5Burl%5D=f"
+        // Concord: extend[artists]=inFavorites on the same read, so a favourited artist wears its
+        // heart before its page has ever been opened (#7)
+        val query = "limit=100&sort=name&include=catalog&art%5Burl%5D=f&extend%5Bartists%5D=inFavorites"
         return all(
             first = "/v1/me/library/artists?$query",
             maxPages = maxPages,

@@ -8,6 +8,7 @@ import com.mochyy.mochymusic.importer.obj
 import com.mochyy.mochymusic.importer.string
 import com.mochyy.mochymusic.importer.strings
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.text.Normalizer
@@ -91,6 +92,8 @@ internal object AppleLibrary {
             name = name,
             catalogId = catalog?.idString("id"),
             artworkUrl = catalogAttributes?.get("artwork").obj()?.string("url"),
+            // extended on the library row; absent means Apple didn't answer, not "not a favourite"
+            inFavorites = (attributes?.get("inFavorites") as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull,
         )
     }
 

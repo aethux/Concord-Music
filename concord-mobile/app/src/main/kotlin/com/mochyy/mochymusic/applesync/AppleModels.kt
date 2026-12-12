@@ -142,6 +142,8 @@ data class RemoteLibraryArtist(
     val catalogId: String? = null,
     /** The catalogue twin's picture; the library row itself has no artwork at all. */
     val artworkUrl: String? = null,
+    /** Apple's own favourite on the artist; null when the read didn't answer it. */
+    val inFavorites: Boolean? = null,
 )
 
 /** The epoch and ownership tables key on "kind:id", because both halves together identify an object. */

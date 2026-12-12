@@ -35,15 +35,27 @@ object AppleLibraryArtists {
                                 id = artist.id,
                                 name = artist.name,
                                 thumbnailUrl = artist.artworkUrl,
+                                // Concord: the heart is known from this read now, not only after
+                                // the artist's page has been opened (#7)
+                                bookmarkedAt = if (artist.inFavorites == true) java.time.LocalDateTime.now() else null,
                             ),
                         )
                         written++
                     }
 
                     existing.id == artist.id -> {
-                        // the list is the only place an Apple artist can pick up a picture
-                        if (existing.thumbnailUrl.isNullOrBlank() && !artist.artworkUrl.isNullOrBlank()) {
-                            database.update(existing.copy(thumbnailUrl = artist.artworkUrl))
+                        // the list is the only place an Apple artist can pick up a picture, and the
+                        // only one that can carry its favourite without opening the page
+                        val patched = existing.copy(
+                            thumbnailUrl = existing.thumbnailUrl ?: artist.artworkUrl,
+                            bookmarkedAt = when (artist.inFavorites) {
+                                true -> existing.bookmarkedAt ?: java.time.LocalDateTime.now()
+                                false -> null
+                                null -> existing.bookmarkedAt
+                            },
+                        )
+                        if (patched != existing) {
+                            database.update(patched)
                             written++
                         }
                     }
@@ -72,6 +84,8 @@ object AppleLibraryArtists {
                 id = artist.id,
                 name = artist.name,
                 thumbnailUrl = existing.thumbnailUrl ?: artist.artworkUrl,
+                bookmarkedAt = existing.bookmarkedAt
+                    ?: if (artist.inFavorites == true) java.time.LocalDateTime.now() else null,
             ),
         )
         // move what can move, then drop the leftovers a primary-key clash held back

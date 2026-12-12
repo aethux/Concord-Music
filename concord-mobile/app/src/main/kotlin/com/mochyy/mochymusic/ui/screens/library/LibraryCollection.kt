@@ -208,7 +208,7 @@ private fun <T> layoutOf(
     val visible = if (q.isEmpty()) {
         pairs
     } else {
-        pairs.filter { (_, e) -> e.title.contains(q, ignoreCase = true) || e.subtitle?.contains(q, ignoreCase = true) == true }
+        pairs.filter { (_, e) -> AppleSearch.matchesAny(listOf(e.title, e.subtitle), q) }
     }
     // folders are the page's own structure: a search has to search everything, so it goes flat
     if (folders.isNotEmpty() && q.isEmpty()) {

@@ -78,7 +78,7 @@ private fun songLayout(songs: List<Song>, query: String, sortType: SongSortType,
     val visible = if (q.isEmpty()) {
         songs
     } else {
-        songs.filter { song -> song.song.title.contains(q, true) || song.artists.any { it.name.contains(q, true) } }
+        songs.filter { song -> AppleSearch.matchesAny(listOf(song.song.title) + song.artists.map { it.name }, q) }
     }
     val rows = ArrayList<SongRow>(visible.size + 30)
     val ordered = ArrayList<Song>(visible.size)

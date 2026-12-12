@@ -11,7 +11,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,6 +48,20 @@ import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.models.toMediaMetadata
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import com.mochyy.mochymusic.playback.queues.YouTubeQueue
+import com.mochyy.mochymusic.ui.component.LocalMenuState
+import com.mochyy.mochymusic.ui.component.SongSwipeBox
+import com.mochyy.mochymusic.ui.component.librarySwipeAction
+import com.mochyy.mochymusic.ui.component.queueSwipeAction
+import com.mochyy.mochymusic.ui.menu.SongMenu
+import com.mochyy.mochymusic.ui.menu.YouTubeAlbumMenu
+import com.mochyy.mochymusic.ui.menu.YouTubeArtistMenu
+import com.mochyy.mochymusic.ui.menu.YouTubePlaylistMenu
+import com.mochyy.mochymusic.ui.menu.YouTubeSongMenu
+import com.mochyy.mochymusic.ui.screens.search.SearchLoadingDots
+import androidx.compose.runtime.rememberCoroutineScope
+import com.mochyy.mochymusic.ui.component.HomeSectionTitle
+import com.mochyy.mochymusic.ui.screens.search.SearchResultRow
+import com.mochyy.mochymusic.ui.component.detail.PlaylistTrackRow
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.applesync.AppleSyncService
@@ -221,38 +238,114 @@ fun LibraryScaffold(
 internal fun androidx.compose.foundation.lazy.LazyListScope.librarySearchResults(
     results: List<YTItem>,
     query: String,
+    /** A query is being matched: an empty list isn't the answer yet. */
+    searching: Boolean,
+    /** The library rows behind the results, so a song's menu is the library's own. */
+    songs: List<Song>,
+    navController: NavController,
     onOpen: (YTItem) -> Unit,
 ) {
     if (results.isEmpty()) {
         item(key = "no_results") {
-            Text(
-                text = stringResource(R.string.lib_no_results, query),
-                color = SearchColors.Secondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = SearchHorizontalPadding, vertical = 24.dp),
-            )
+            if (searching) {
+                // Concord: "nothing matches" while it is still matching read as a wrong answer
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SearchLoadingDots()
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.lib_no_results, query),
+                    color = SearchColors.Secondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = SearchHorizontalPadding, vertical = 24.dp),
+                )
+            }
         }
         return
     }
-    items(results, key = { it.id }) { item ->
-        val subtitle = when (item) {
-            is SongItem -> item.artists.joinToString { it.name }
-            is AlbumItem -> stringResource(R.string.lib_album)
-            is ArtistItem -> stringResource(R.string.lib_artist)
-            is PlaylistItem -> stringResource(R.string.lib_playlist)
+    // Concord: the main search's own components, not a copy of their look. HomeSectionTitle is the
+    // heading it draws (no rule, its sizing), SearchResultRow the row (no separators), and its own
+    // gap between sections. The online search's header and rows were a different design.
+    val sections: List<Pair<Int, List<YTItem>>> = listOf(
+        R.string.songs to results.filterIsInstance<SongItem>(),
+        R.string.albums to results.filterIsInstance<AlbumItem>(),
+        R.string.artists to results.filterIsInstance<ArtistItem>(),
+        R.string.playlists to results.filterIsInstance<PlaylistItem>(),
+    )
+    sections.forEach { (label, entries) ->
+        if (entries.isEmpty()) return@forEach
+        item(key = "results_header_$label") {
+            HomeSectionTitle(
+                title = stringResource(label),
+                contentInset = SearchHorizontalPadding,
+            )
         }
-        LibraryListRow(
-            title = item.title,
-            subtitle = subtitle,
-            thumbnailUrl = item.thumbnail,
-            onClick = { onOpen(item) },
-            onLongClick = { onOpen(item) },
-            round = item is ArtistItem,
-            songId = (item as? SongItem)?.id,
-            // albums and playlists open growing out of their cover, as from Home
-            sharedElementKey = com.mochyy.mochymusic.ui.component.coverTransitionKey(item),
-        )
+        items(entries, key = { it.id }) { item ->
+            val menuState = LocalMenuState.current
+            val menuScope = rememberCoroutineScope()
+            val song = (item as? SongItem)?.let { hit -> songs.firstOrNull { it.id == hit.id } }
+            val openMenu: () -> Unit = {
+                menuState.show {
+                    when (item) {
+                        is SongItem -> {
+                            if (song != null) {
+                                SongMenu(originalSong = song, navController = navController, onDismiss = menuState::dismiss)
+                            } else {
+                                YouTubeSongMenu(item, navController, menuState::dismiss)
+                            }
+                        }
+                        is AlbumItem -> YouTubeAlbumMenu(item, navController, menuState::dismiss)
+                        is ArtistItem -> YouTubeArtistMenu(item, menuState::dismiss)
+                        is PlaylistItem -> YouTubePlaylistMenu(
+                            playlist = item,
+                            coroutineScope = menuScope,
+                            onDismiss = menuState::dismiss,
+                        )
+                    }
+                }
+            }
+            val row: @Composable () -> Unit = {
+                SearchResultRow(
+                    title = item.title,
+                    subtitle = searchResultSubtitle(item),
+                    artworkUrl = item.thumbnail,
+                    onClick = { onOpen(item) },
+                    circle = item is ArtistItem,
+                    // in the library already, so only the heart says anything here
+                    inLibrary = false,
+                    favourite = song?.song?.liked == true,
+                    onLongClick = openMenu,
+                    onMenu = openMenu,
+                )
+            }
+            if (item is SongItem) {
+                SongSwipeBox(
+                    library = { librarySwipeAction(item) },
+                    queue = { queueSwipeAction { item.toMediaItem() } },
+                ) { row() }
+            } else {
+                row()
+            }
+        }
+        item(key = "results_gap_$label") { Spacer(Modifier.height(com.mochyy.mochymusic.ui.screens.search.SectionSpacing)) }
     }
+}
+
+/** The line under a library result, written the way the main search writes its own local rows. */
+@Composable
+private fun searchResultSubtitle(item: YTItem): String = when (item) {
+    is SongItem -> item.artists.joinToString { it.name }.ifBlank { stringResource(R.string.item_kind_song) }
+    is AlbumItem -> listOfNotNull(
+        stringResource(R.string.item_kind_album),
+        item.artists?.joinToString { it.name }?.takeIf { it.isNotBlank() },
+    ).joinToString("  •  ")
+    is ArtistItem -> stringResource(R.string.item_kind_artist)
+    is PlaylistItem -> listOfNotNull(stringResource(R.string.item_kind_playlist), item.author?.name).joinToString("  •  ")
 }
 
 /**
@@ -291,9 +384,10 @@ internal fun searchLibrary(
     albums: List<Album>,
     playlists: List<Playlist>,
 ): List<YTItem> {
-    val q = query.lowercase()
     val results = ArrayList<YTItem>()
-    songs.filter { it.song.title.lowercase().contains(q) }.take(8).forEach {
+    songs.filter { AppleSearch.matches(it.song.title, query) }
+        .sortedByDescending { AppleSearch.relevance(it.song.title, query) }
+        .take(8).forEach {
         results += SongItem(
             id = it.id,
             title = it.title,
@@ -302,7 +396,9 @@ internal fun searchLibrary(
             explicit = it.song.explicit,
         )
     }
-    artists.filter { it.artist.name.lowercase().contains(q) }.take(6).forEach {
+    artists.filter { AppleSearch.matches(it.artist.name, query) }
+        .sortedByDescending { AppleSearch.relevance(it.artist.name, query) }
+        .take(6).forEach {
         results += ArtistItem(
             id = it.id,
             title = it.title,
@@ -311,7 +407,9 @@ internal fun searchLibrary(
             radioEndpoint = null,
         )
     }
-    albums.filter { it.album.title.lowercase().contains(q) }.take(6).forEach {
+    albums.filter { AppleSearch.matches(it.album.title, query) }
+        .sortedByDescending { AppleSearch.relevance(it.album.title, query) }
+        .take(6).forEach {
         results += AlbumItem(
             browseId = it.id,
             playlistId = it.album.playlistId ?: "",
@@ -321,7 +419,9 @@ internal fun searchLibrary(
             explicit = it.album.explicit,
         )
     }
-    playlists.filter { it.playlist.name.lowercase().contains(q) }.take(6).forEach {
+    playlists.filter { AppleSearch.matches(it.playlist.name, query) }
+        .sortedByDescending { AppleSearch.relevance(it.playlist.name, query) }
+        .take(6).forEach {
         results += PlaylistItem(
             id = it.id,
             title = it.title,
@@ -347,9 +447,9 @@ internal fun searchShelf(
     albums: List<ShelfAlbum>,
     playlists: List<Playlist>,
 ): List<YTItem> {
-    val q = query.lowercase()
     val albumHits = albums
-        .filter { it.albumId != null && it.title.lowercase().contains(q) }
+        .filter { it.albumId != null && AppleSearch.matches(it.title, query) }
+        .sortedByDescending { AppleSearch.relevance(it.title, query) }
         .take(6)
         .map {
             AlbumItem(

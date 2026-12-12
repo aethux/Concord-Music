@@ -82,7 +82,7 @@ fun <T> LibraryEntityListScreen(
         } else {
             // The title or the line under it, so a search finds an artist's songs too.
             items.filter {
-                nameOf(it).contains(q, ignoreCase = true) || subtitleOf(it)?.contains(q, ignoreCase = true) == true
+                AppleSearch.matchesAny(listOf(nameOf(it), subtitleOf(it)), q)
             }
         }
         indexSections(visible, nameOf)

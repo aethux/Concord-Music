@@ -89,7 +89,7 @@ fun LibraryGridScreen(
 
     val visible = remember(entries, query.text) {
         val q = query.text.trim()
-        if (q.isBlank()) entries else entries.filter { it.title.contains(q, ignoreCase = true) }
+        if (q.isBlank()) entries else entries.filter { AppleSearch.matches(it.title, q) }
     }
     // Chunked into pairs and laid out as a LazyColumn of rows rather than a LazyVerticalGrid:
     // the collapsing header needs a LazyListState to read scroll from, and a grid state is a

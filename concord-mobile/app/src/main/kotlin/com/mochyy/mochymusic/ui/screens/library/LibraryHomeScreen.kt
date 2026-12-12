@@ -27,9 +27,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -37,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -120,13 +124,31 @@ fun LibraryHomeScreen(
     val profilePicStr by rememberPreference(ProfilePicUriKey, defaultValue = "")
 
     var query by remember { mutableStateOf(TextFieldValue()) }
-    val results = remember(query.text, songs, artists, albums, playlists, tab, shelfData) {
+    // Concord: matched off the main thread. It ran inside composition on every keystroke, so a big
+    // library delayed the letter the person had just typed from appearing in the field.
+    // true while a query is being matched, so the page can show a loader instead of "no results"
+    var searching by remember { mutableStateOf(false) }
+    val results by produceState(
+        emptyList<YTItem>(),
+        query.text,
+        tab,
+        shelfData?.songs?.size ?: -1,
+    ) {
         val q = query.text.trim()
-        when {
-            q.isBlank() -> emptyList()
-            tab.shelf != null -> shelfData?.let { searchShelf(q, it.songs, it.artists, it.albums, it.playlists) }.orEmpty()
-            else -> searchLibrary(q, songs, artists, albums, playlists)
+        if (q.isBlank()) {
+            value = emptyList()
+            searching = false
+            return@produceState
         }
+        searching = true
+        value = withContext(Dispatchers.Default) {
+            if (tab.shelf != null) {
+                shelfData?.let { searchShelf(q, it.songs, it.artists, it.albums, it.playlists) }.orEmpty()
+            } else {
+                searchLibrary(q, songs, artists, albums, playlists)
+            }
+        }
+        searching = false
     }
     // the tiles and rows come from the database a frame after the page does, and a list measured
     // with only its empty state in it loses the position it was left at
@@ -190,6 +212,9 @@ fun LibraryHomeScreen(
                 librarySearchResults(
                     results = results,
                     query = query.text,
+                    searching = searching,
+                    songs = shelfData?.songs ?: songs,
+                    navController = navController,
                     onOpen = { item ->
                         if (shelfData != null) {
                             openShelfResult(item, shelfData, navController, playerConnection)

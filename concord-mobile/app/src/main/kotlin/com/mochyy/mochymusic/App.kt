@@ -90,6 +90,11 @@ class App : Application(), SingletonImageLoader.Factory {
 
         if (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "fast") {
             Timber.plant(Timber.DebugTree())
+        } else {
+            // Concord: the shipped build logged nothing at all, so a crash on the phone left no
+            // trail once the report sheet's in-memory tail was gone. Same sanitised lines, to
+            // logcat and to a small rolling file an exported report carries.
+            runCatching { com.mochyy.mochymusic.reports.ReleaseLog.install(this) }
         }
         // the report sheet keeps a short sanitised tail of these for context
         runCatching { Timber.plant(com.mochyy.mochymusic.reports.ReportLogTree()) }

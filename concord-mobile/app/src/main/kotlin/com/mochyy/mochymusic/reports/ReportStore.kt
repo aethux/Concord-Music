@@ -148,6 +148,13 @@ object ReportStore {
                     zip.closeEntry()
                 }
             }
+            // Concord: the shipped build's own log, so an exported report carries what led up to it
+            ReleaseLog.flush()
+            ReleaseLog.file()?.let { log ->
+                zip.putNextEntry(ZipEntry("logs/${log.name}"))
+                log.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
         }
         file
     }.getOrNull()

@@ -607,13 +607,16 @@ fun YouTubePlaylistMenu(
                                 )
                             },
                             onClick = {
-                                val intent = Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, playlist.shareLink)
-                                }
-                                context.startActivity(Intent.createChooser(intent, null))
                                 onDismiss()
+                                com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                    com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                        kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.PLAYLIST,
+                                        title = playlist.title,
+                                        subtitle = playlist.author?.name,
+                                        artworkUrl = playlist.thumbnail,
+                                        link = playlist.shareLink,
+                                    ),
+                                )
                             }
                         )
                     )

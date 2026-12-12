@@ -254,19 +254,18 @@ fun LocalPlaylistMenu(
                             )
                         },
                         onClick = {
-                            val shareText = if (isYouTubePlaylist) {
-                                "https://music.youtube.com/playlist?list=${playlist.playlist.browseId}"
-                            } else {
-                                songs.joinToString("\n") { it.song.song.title }
-                            }
-                            val sendIntent: Intent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                type = "text/plain"
-                            }
-                            val shareIntent = Intent.createChooser(sendIntent, null)
-                            context.startActivity(shareIntent)
                             onDismiss()
+                            com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                    kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.PLAYLIST,
+                                    title = playlist.playlist.name,
+                                    subtitle = null,
+                                    artworkUrl = playlist.thumbnails.firstOrNull(),
+                                    link = playlist.playlist.browseId
+                                        ?.takeIf { it.startsWith("pl.") }
+                                        ?.let { "https://music.apple.com/playlist/$it" },
+                                ),
+                            )
                         }
                     )
                 )

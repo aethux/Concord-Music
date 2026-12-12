@@ -345,8 +345,9 @@ fun AlbumMenu(
                                 }
                             }
                         ),
-                    // only an album youtube knows has a link, a local album or one not opened yet has none
-                    album.album.playlistId?.let { listId ->
+                    // a card needs no link: a local album or one not opened yet still gets its page
+                    run {
+                        val listId = album.album.playlistId
                         NewAction(
                             icon = {
                                 Icon(
@@ -359,12 +360,15 @@ fun AlbumMenu(
                             text = stringResource(R.string.share),
                             onClick = {
                                 onDismiss()
-                                val intent = Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/playlist?list=$listId")
-                                }
-                                context.startActivity(Intent.createChooser(intent, null))
+                                com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                    com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                        kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ALBUM,
+                                        title = album.album.title,
+                                        subtitle = album.artists.joinToString { it.name }.takeIf { it.isNotBlank() },
+                                        artworkUrl = album.album.thumbnailUrl,
+                                        link = null,
+                                    ),
+                                )
                             }
                         )
                     },

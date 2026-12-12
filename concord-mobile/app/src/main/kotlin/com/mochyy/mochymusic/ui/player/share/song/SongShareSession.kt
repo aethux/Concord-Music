@@ -102,7 +102,12 @@ internal class SongShareSession(val song: MediaMetadata) {
     val link: String? = when {
         song.localUri != null || song.id.startsWith("LOCAL_") -> null
         song.id.startsWith("AM_") -> "https://music.apple.com/song/${song.id.removePrefix("AM_")}"
-        else -> "https://music.youtube.com/watch?v=${song.id}"
+        // Concord: Apple Music first everywhere. A YouTube-only row has no Apple song page, so the
+        // link searches Apple Music for it instead of sending people to YouTube Music.
+        else -> "https://music.apple.com/search?term=" + java.net.URLEncoder.encode(
+            "${song.title} ${song.artists.joinToString { it.name }}",
+            "UTF-8",
+        )
     }
 
     val durationMs: Long = song.duration.coerceAtLeast(0) * 1000L

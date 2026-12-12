@@ -198,15 +198,19 @@ fun ArtistMenu(
                                 text = stringResource(R.string.share),
                                 onClick = {
                                     onDismiss()
-                                val intent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        type = "text/plain"
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "https://music.youtube.com/channel/${artist.id}"
-                                        )
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, null))
+                                    com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                        com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                            kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ARTIST,
+                                            title = artist.artist.name,
+                                            subtitle = stringResource(R.string.item_kind_artist),
+                                            artworkUrl = artist.artist.thumbnailUrl,
+                                            link = if (artist.id.all(Char::isDigit)) {
+                                                "https://music.apple.com/artist/${artist.id}"
+                                            } else {
+                                                null
+                                            },
+                                        ),
+                                    )
                                 }
                             )
                         )

@@ -614,6 +614,7 @@ fun PlaylistMenu(
                             )
                         )
                     }
+                    val playlistKind = stringResource(R.string.item_kind_playlist)
                     playlist.playlist.shareLink?.let { shareLink ->
                         add(
                             Material3MenuItemData(
@@ -626,13 +627,16 @@ fun PlaylistMenu(
                                     )
                                 },
                                 onClick = {
-                                    val intent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareLink)
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, null))
                                     onDismiss()
+                                    com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                        com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                            kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.PLAYLIST,
+                                            title = playlist.playlist.name,
+                                            subtitle = playlistKind,
+                                            artworkUrl = playlist.thumbnails.firstOrNull(),
+                                            link = shareLink,
+                                        ),
+                                    )
                                 }
                             )
                         )

@@ -326,12 +326,15 @@ fun YouTubeAlbumMenu(
                         text = stringResource(R.string.share),
                         onClick = {
                             onDismiss()
-                            val intent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, albumItem.shareLink)
-                            }
-                            context.startActivity(Intent.createChooser(intent, null))
+                            com.mochyy.mochymusic.ui.player.share.card.EntityShare.open(
+                                com.mochyy.mochymusic.ui.player.share.card.EntityShare.Target(
+                                    kind = com.mochyy.mochymusic.ui.player.share.card.EntityShare.Kind.ALBUM,
+                                    title = albumItem.title,
+                                    subtitle = albumItem.artists?.joinToString { it.name },
+                                    artworkUrl = albumItem.thumbnail,
+                                    link = albumItem.shareLink,
+                                ),
+                            )
                         }
                     ),
                     NewAction(

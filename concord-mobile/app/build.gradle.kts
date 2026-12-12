@@ -30,8 +30,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.concord.player"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

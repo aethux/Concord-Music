@@ -162,3 +162,14 @@ code, and when a behaviour is unclear, probe it instead of guessing.
   Do not pick a default and proceed, even when the default looks obvious.
 - When a job is done, say what was changed, what was tested and on which device, and what is still
   open. Wait for a yes before committing, as the rules above already say.
+
+## Reuse before building (added 2026-12-12)
+
+- **Search the app for the same thing before writing anything new.** A row, a header, a card, a
+  menu, a gesture or a whole screen usually exists already. Find the screen that does it best, read
+  the components it uses, and reuse those components. Only build from scratch when nothing in the
+  app fits, and say so when you do.
+- **"Make it consistent" means call the same component, not copy its look.** Re-implementing a
+  similar layout by eye is how two screens end up with different spacing and separators.
+- When the maintainer points at a screen as the reference, take that screen's components as the
+  source, even if another part of the app looks closer to what you were about to write.

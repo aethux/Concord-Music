@@ -26,6 +26,8 @@ private const val BackgroundAutoCap = 720
 fun YouTubeVideoBackground(
     video: SongVideo?,
     isPlaying: Boolean,
+    /** the person asked for this video (See video / video mode): it pauses when the app leaves */
+    pauseWhenBackgrounded: Boolean = false,
     // null when nothing mirrors the video, so its picture isn't recorded for nobody
     glassState: GlassState?,
     modifier: Modifier = Modifier,
@@ -45,7 +47,13 @@ fun YouTubeVideoBackground(
     }
     androidx.compose.runtime.DisposableEffect(session) { onDispose { currentOnShowing?.invoke(false) } }
     val playing by rememberUpdatedState(isPlaying)
-    DriveYouTubeVideo(session, video, isPlaying, autoCap = BackgroundAutoCap)
+    DriveYouTubeVideo(
+        session,
+        video,
+        isPlaying,
+        autoCap = BackgroundAutoCap,
+        pauseWhenBackgrounded = pauseWhenBackgrounded,
+    )
     Box(modifier = modifier) {
         YouTubeVideoSurface(
             session = session,

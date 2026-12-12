@@ -1159,6 +1159,7 @@ fun MorphingCover(
                                 YouTubeVideoBackground(
                                     video = videoInfo,
                                     isPlaying = isPlaying,
+                                    pauseWhenBackgrounded = forceVideoBackground,
                                     glassState = if (mirrorsOff) null else videoGlassState,
                                     onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
                                     onShowingChange = { shown -> liveVideoShown = shown },

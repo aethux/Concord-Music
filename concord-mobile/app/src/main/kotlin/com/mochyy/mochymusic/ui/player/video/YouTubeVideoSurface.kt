@@ -84,6 +84,8 @@ fun DriveYouTubeVideo(
     autoCap: Int,
     /** true while the picture is on screen and should carry the sound as well */
     audioFromVideo: Boolean = true,
+    /** pause when the app is backgrounded; only videos the person asked for, not background autoplay */
+    pauseWhenBackgrounded: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val (quality) = rememberEnumPreference(VideoQualityKey, VideoQuality.AUTO)
@@ -103,7 +105,7 @@ fun DriveYouTubeVideo(
     // and the muted song underneath took the sound over, which read as the app switching to the
     // audio stream. Backgrounding with a video up pauses playback instead.
     LaunchedEffect(onScreen) {
-        if (!onScreen) playerConnection.pause()
+        if (!onScreen && pauseWhenBackgrounded) playerConnection.pause()
     }
     LaunchedEffect(session, onScreen, audioFromVideo, streams) {
         // only hand the sound to the video when it really has a soundtrack to hand it to

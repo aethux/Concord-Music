@@ -179,7 +179,9 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
     val video = lookup.video
     // collapsed, the mini player plays this same session; the mode only holds it while any of it shows
     val session = if (sheetShowing) video?.let { rememberYouTubeVideoSession(it.videoId) } else null
-    if (session != null && video != null) DriveYouTubeVideo(session, video, running, ModeAutoCap)
+    if (session != null && video != null) {
+        DriveYouTubeVideo(session, video, running, ModeAutoCap, pauseWhenBackgrounded = true)
+    }
     // once the player is all the way open the window turns sideways and stays that way until it closes to the mini player;
     // until the window has turned (or for good, with landscape locked) the mode turns itself, so it's sideways from the first frame
     var holdSideways by remember { mutableStateOf(sheet == null) }

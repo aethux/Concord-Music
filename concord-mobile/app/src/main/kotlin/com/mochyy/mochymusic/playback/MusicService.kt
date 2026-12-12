@@ -254,11 +254,13 @@ import com.mochyy.mochymusic.utils.reportException
 import com.mochyy.mochymusic.widget.MochyWidgetManager
 import com.mochyy.mochymusic.widget.MusicWidgetReceiver
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -421,7 +423,15 @@ class MusicService :
         }
     }
 
-    private var scope = CoroutineScope(Dispatchers.Main) + Job()
+    // Concord: a supervisor, so one background fetch failing (a radio reply without the expected
+    // renderer, for one) cannot cancel every other coroutine in the service. It used to: a plain Job
+    // took the whole scope down with it, which silently froze things like the in-memory hand edits
+    // until the app was restarted, while playback carried on because it is not a coroutine.
+    private fun newScope() = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main +
+            CoroutineExceptionHandler { _, e -> Timber.tag(TAG).e(e, "service coroutine failed") },
+    )
+    private var scope = newScope()
 
     private val binder = MusicBinder()
 
@@ -2282,7 +2292,7 @@ class MusicService :
         /** the shuffle button was tapped: turn the shared mode on and start on a random song */
         shuffle: Boolean = false,
     ) {
-        if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
+        if (!scope.isActive) scope = newScope()
 
         if (!playerInitialized.value) {
             Timber.tag(TAG).w("playQueue called before player initialization, queuing request")

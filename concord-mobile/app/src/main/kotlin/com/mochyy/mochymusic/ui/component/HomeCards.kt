@@ -180,6 +180,8 @@ fun HomeSectionTitle(
     label: String? = null,
     thumbnail: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    /** False leaves the row tappable without the "there is more this way" chevron. */
+    showChevron: Boolean = true,
     /**
      * The row's own left and right inset. Home's 36 dp grid by default; the search page passes its
      * own, so a title there lines up with the rows under it instead of sitting 12 dp inside them.
@@ -232,7 +234,7 @@ fun HomeSectionTitle(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (onClick != null) {
+        if (onClick != null && showChevron) {
             Spacer(Modifier.width(6.dp))
             SectionChevron()
         }

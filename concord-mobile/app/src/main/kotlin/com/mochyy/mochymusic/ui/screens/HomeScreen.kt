@@ -966,7 +966,9 @@ fun HomeScreen(
             isPlaying = isPlayingNow,
             size = size,
             // an artist is a face, not a sleeve
-            circular = item.kind == AppleHomeItem.Kind.Artist,
+            // Concord: Apple's "Favourite Artists" shelf arrives as an artistOnly station, so the
+            // kind alone drew a square where the artist's face belongs (#11)
+            circular = item.kind == AppleHomeItem.Kind.Artist || item.artistId != null,
             sharedElementKey = if (item.kind == AppleHomeItem.Kind.Album) "album-${item.id}" else null,
             modifier = Modifier.combinedClickable(
                 interactionSource = null,
@@ -1729,6 +1731,9 @@ fun HomeScreen(
                                 HomeSectionTitle(
                                     label = stringResource(R.string.home_more_like),
                                     title = fansArtist,
+                                    // Concord: a "More like <artist>" heading reads as a statement,
+                                    // not a link; the chevron made it look like one
+                                    showChevron = false,
                                     onClick = openArtistRow ?: openShelf,
                                     thumbnail = {
                                         Box(

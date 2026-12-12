@@ -226,6 +226,12 @@ object AppleSyncFlow {
                 runCatching { ArtistCoverRepair.run(entry.database()) }
             }
 
+            // Concord: an album with no songs, then an artist with neither a song nor an album.
+            // Rows nothing can show; anything credited on a real album stays.
+            timed("library sweep") {
+                runCatching { LibrarySweep.run(entry.database()) }
+            }
+
             val tookMs = System.currentTimeMillis() - startedAt
             val message = describe(songs, playlists, left, mergedArtists, tookMs)
             record(dao, message, phases)
